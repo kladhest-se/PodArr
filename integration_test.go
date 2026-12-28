@@ -140,3 +140,36 @@ func TestExtraWebhook(t *testing.T) {
 	}
 	t.Fatal("missing second hook")
 }
+
+func TestAutomaticPodcastSections(t *testing.T) {
+	a := App{data: t.TempDir()}
+	a.prefs.Audio.Root = "/music/podcasts"
+	a.prefs.Video.Root = "/video/podcasts"
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Plex-Token") != "example" {
+			t.Error("wrong token")
+		}
+		if r.URL.Path == "/library/sections" {
+			fmt.Fprint(w, `{"MediaContainer":{"Directory":[{"key":"1","title":"Music","type":"artist","Location":[{"path":"/music"}]},{"key":"2","title":"Audio","type":"artist","Location":[{"path":"/music/podcasts"}]},{"key":"3","title":"Video Podcasts","type":"show","Location":[{"path":"/mounted/video"}]}]}}`)
+			return
+		}
+		calls = append(calls, r.URL.Path)
+	}))
+	defer srv.Close()
+	path := filepath.Join(a.data, "connect.json")
+	if err := writePrivate(path, connectionConfig{Plex: srv.URL, PlexToken: "example"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.mediaServer(serverChange{Name: "Plex", Address: srv.URL, Operation: "save"}); err != nil {
+		t.Fatal(err)
+	}
+	a.notifyMedia("show", "Downloaded", "Audio")
+	a.notifyMedia("show", "Downloaded", "Video")
+	if fmt.Sprint(calls) != "[/library/sections/2/refresh /library/sections/3/refresh]" {
+		t.Fatal(calls)
+	}
+	if podcastSection([]libraryChoice{{Key: "1", Title: "Audio Podcasts", Type: "artist"}, {Key: "2", Title: "Audio Podcasts", Type: "artist"}}, "Audio", "/test") != "" {
+		t.Fatal("ambiguous")
+	}
+}

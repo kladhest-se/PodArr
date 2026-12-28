@@ -39,7 +39,7 @@ func (a *App) externalAPI(w http.ResponseWriter, r *http.Request) bool {
 	var result any
 	switch strings.TrimPrefix(path, "/api/v1/") {
 	case "system/status":
-		result = map[string]any{"appName": "PodArr", "version": "0.1-0045", "channels": len(a.channels), "ready": a.media != nil}
+		result = map[string]any{"appName": "PodArr", "version": "0.1-0046", "channels": len(a.channels), "ready": a.media != nil}
 	case "library":
 		result = append([]Channel{}, a.channels...)
 	case "queue", "history":
@@ -237,9 +237,6 @@ func (a *App) mediaServer(change serverChange) (connectionConfig, error) {
 		if name == "Plex" {
 			if strings.Contains(address, "/library/sections/") {
 				return draft, errors.New("Enter the base Plex address and a separate library section ID")
-			}
-			if change.Section == "" && (change.Audio == "" || change.Video == "") {
-				return draft, errors.New("Enter a default section ID or set both audio and video IDs")
 			}
 			for _, id := range []string{change.Section, change.Audio, change.Video} {
 				if id != "" {

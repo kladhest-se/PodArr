@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"podarr/internal/tubemeta"
 
 	"database/sql"
 	"embed"
@@ -34,7 +33,6 @@ type App struct {
 	plexSessions                     map[string]plexLogin
 	arr                              arrQueue
 	adds                             addQueue
-	tube                             tubemeta.Embedded
 	access                           webAccess
 	syncWorker                       playbackWorker
 	unsaved                          bool
@@ -749,7 +747,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if q.Server.Operation == "test" {
-			out.Encode(checkConnections(r.Context(), cfg))
+			out.Encode(a.checkPodcastConnections(r.Context(), cfg))
 			return
 		}
 		out.Encode(true)
@@ -1418,28 +1416,10 @@ func main() {
 			a.local(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/plex/tv/") {
-			a.tube.Provider(w, r, a.data, func() ([]byte, error) {
-				a.Lock()
-				defer a.Unlock()
-				var rows []Channel
-				for _, c := range a.channels {
-					if c.Kind == "Video" {
-						rows = append(rows, c)
-					}
-				}
-				return json.Marshal(rows)
-			})
-			return
-		}
 		if a.externalAPI(w, r) {
 			return
 		}
 		if !a.access.authorize(w, r) {
-			return
-		}
-		if r.URL.Path == "/api/tubemeta" {
-			a.tube.Settings(w, r, a.data)
 			return
 		}
 		a.serve(w, r)

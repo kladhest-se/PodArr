@@ -346,6 +346,11 @@ func (a *App) notifyMedia(title, status, kind string) {
 	send(cfg.Ntfy, "POST", msg, "text/plain", false)
 	if status == "Downloaded" {
 		if cfg.Plex != "" {
+			if kind == "Audio" && cfg.PlexAudioSection == "" || kind == "Video" && cfg.PlexVideoSection == "" {
+				if err := a.resolvePodcastSections(context.Background(), &cfg); err != nil {
+					a.event("Plex", err.Error())
+				}
+			}
 			section := cfg.PlexSection
 			if kind == "Audio" && cfg.PlexAudioSection != "" {
 				section = cfg.PlexAudioSection
@@ -356,7 +361,7 @@ func (a *App) notifyMedia(title, status, kind string) {
 			if target := plexEndpoint(cfg.Plex, section, false); target != "" {
 				send(target, "GET", "", "", true)
 			} else {
-				a.event("Plex", "Set PlexSection or a section refresh URL")
+				a.event("Plex", "No matching "+kind+" library. Select it in Settings → Connections → Plex.")
 			}
 		}
 		if cfg.Jellyfin != "" && cfg.JellyfinToken != "" {
@@ -445,7 +450,23 @@ func (a *App) testConnections(ctx context.Context) map[string]string {
 	if e != nil || json.Unmarshal(b, &cfg) != nil {
 		return map[string]string{"Connections": "Missing or invalid connect.json"}
 	}
-	return checkConnections(ctx, cfg)
+	return a.checkPodcastConnections(ctx, cfg)
+}
+func (a *App) checkPodcastConnections(ctx context.Context, cfg connectionConfig) map[string]string {
+	err := a.resolvePodcastSections(ctx, &cfg)
+	result := checkConnections(ctx, cfg)
+	if err != nil {
+		result["Plex"] = err.Error()
+	} else if cfg.Plex != "" && cfg.PlexSection == "" && !strings.Contains(cfg.Plex, "/library/sections/") {
+		delete(result, "Plex")
+		if cfg.PlexAudioSection == "" {
+			result["Plex audio"] = "No match. Choose an audio library if needed."
+		}
+		if cfg.PlexVideoSection == "" {
+			result["Plex video"] = "No match. Choose a video library if needed."
+		}
+	}
+	return result
 }
 func checkConnections(ctx context.Context, cfg connectionConfig) map[string]string {
 	result := map[string]string{}

@@ -12,7 +12,3 @@
 !library.js
 !desk.js
 !startup.js
-
-!internal/
-!internal/tubemeta/
-!internal/tubemeta/*.go

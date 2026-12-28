@@ -132,7 +132,6 @@ function settingsPage(){
  if($('allPrefs'))$('allPrefs').onclick=()=>openSection('')
  $('controls').querySelectorAll('[data-pref-page]').forEach(b=>b.onclick=()=>openSection(b.dataset.prefPage))
  updateConnectionStatus()
- if(section==='Metadata')tubeMetaPanel($('controls'),'YouTube video podcasts and playlists')
  if(section==='Connections')podConnections($('controls'))
  if(section==='Services')podServices()
  if(section==='Media Management'){
@@ -255,8 +254,8 @@ async function editServer(name){
  <div class="drawerBody">
  ${plex?`<button type="button" class="primary" data-login>${saved?'Reconnect':'Sign in'} with Plex</button>
  <label>Server<select required name="Address"><option value="${esc(address)}">${esc(address||'Sign in to discover servers')}</option></select></label>
- <p>Select a default library or choose both audio and video libraries.</p>
- ${['Section','Audio','Video'].map((key,i)=>`<label>${['Default','Audio','Video'][i]} library<select name="${key}"><option value="">${i?'Use default':'None'}</option>${state[key]?`<option selected value="${esc(state[key])}">Saved library ${esc(state[key])}</option>`:''}</select></label>`).join('')}`:
+ <p>Automatic matches audio and video separately by folder, then by a unique Audio Podcasts or Video Podcasts title. Choose a library below to override either match.</p>
+ ${['Section','Audio','Video'].map((key,i)=>`<label>${['Default','Audio','Video'][i]} library<select name="${key}"><option value="">${i?'Use default':'Automatic · Match podcast folders'}</option>${state[key]?`<option selected value="${esc(state[key])}">Saved library ${esc(state[key])}</option>`:''}</select></label>`).join('')}`:
  `<label>Server URL<input type="url" required name="Address" value="${esc(address)}" placeholder="http://server:8096"></label>
  <label>API key<input type="password" name="Token" autocomplete="off" ${state[name]?'placeholder="Saved · leave blank to keep"':'required'}></label>`}
  <p>Test checks access without triggering a scan. Saving enables automatic refresh after downloads.</p>
@@ -274,6 +273,8 @@ async function editServer(name){
    if(!await sidePanel('Disconnect '+name+'?','Remove the saved credentials and stop automatic library refreshes. Your files will stay in place.',['Disconnect']))return
   }else if(!form.reportValidity())return
   if(form.querySelector('select[name]:disabled'))return
+  const requests=Operation==="save"&&plex?await confirmPlayback(form):[]
+  if(!requests)return
   const Server={Name:name,Operation,Session:session,...(Operation==='remove'?{}:Object.fromEntries(new FormData(form)))}
   const actions=form.querySelectorAll('button:not([aria-label])')
   actions.forEach(b=>b.disabled=true)
@@ -284,8 +285,10 @@ async function editServer(name){
     result.textContent=Object.entries(response).map(([k,v])=>k+' · '+v).join(' / ')
     return
    }
+   const warning=await applyPlayback(requests,true)
    dialog.close()
    settingsPage()
+   if(warning){notify(warning,'error');return}
    notify(name+(Operation==='remove'?' disconnected':' saved'))
   }catch(err){result.textContent=err.message}
   finally{actions.forEach(b=>b.disabled=false)}

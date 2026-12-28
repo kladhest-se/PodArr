@@ -1011,41 +1011,6 @@ function isYouTubePlaylist(c){
  return c?.Source?.startsWith('https://www.youtube.com/playlist?list=')||false
 }
 
-function tubeMetaPanel(host,label){
- const panel=document.createElement('section')
- host.append(panel)
- panel.innerHTML='<h3>Publish metadata to Plex</h3><p class="muted"></p><div class="actions"></div><p role="status"></p>'
- panel.querySelector('p').textContent=label+'. Anyone with the private URL can read this metadata. Use a trusted network and keep the URL private.'
- const controls=panel.querySelector('.actions'),status=panel.querySelector('[role=status]')
- const button=(name,fn)=>{
-  const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=fn;controls.append(b)
- }
- async function load(action){
-  controls.replaceChildren();status.textContent='Loading…'
-  try{
-   const res=await fetch('api/tubemeta'+(action?'?action='+action:''),{method:action?'POST':'GET',headers:{'X-TubeMeta':'1'},cache:'no-store'})
-   if(!res.ok)throw Error()
-   const {path}=await res.json()
-   status.textContent=path?'Enabled. Add this URL in Plex → Settings → Metadata Agents → Add Provider.':'Disabled'
-   if(!path){button('Enable TubeMeta',()=>load('enable'));return}
-   const input=document.createElement('input')
-   input.readOnly=true;input.type='password';input.value=new URL(path,document.baseURI).href
-   input.setAttribute('aria-label','Private Plex provider URL');controls.append(input)
-   button('Copy URL',async()=>{try{await navigator.clipboard.writeText(input.value);status.textContent='Copied'}catch{input.type='text';input.select();status.textContent='Copy the selected URL.'}})
-   button('Test provider',async()=>{
-    try{
-     const r=await fetch(input.value+'/library/metadata/matches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:2,title:'TubeMeta connection check'}),referrerPolicy:'no-referrer'})
-     if(!r.ok||!(await r.json()).MediaContainer)throw Error()
-     status.textContent='Catalog responded. Check connectivity from Plex separately.'
-    }catch{status.textContent='Provider test failed. Check the catalog and server address.'}
-   })
-   button('Replace URL',()=>{if(confirm('Invalidate the current URL? You will need to update Plex.'))load('rotate')})
-   button('Disable',()=>load('disable'))
-  }catch{status.textContent='Could not load or save TubeMeta settings.';button('Retry',()=>load())}
- }
- load()
-}
-
 // Only mount the next page when requested so offscreen previews stay idle.
 arrUI.discoveryPage=(track,title,items,render,size=12,initial=size)=>{
  if(!items.length)return
@@ -1305,6 +1270,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
 
 arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
  const button=form.querySelector('[data-login]'),server=form.elements.Address
+ const syncHost=form.querySelector('.connectionSync')
  const controls=['Section','Audio','Video'].map(k=>form.elements[k]).filter(Boolean)
  let listedAddress=previous
  const active=()=>form.isConnected&&dialog.open
@@ -1312,6 +1278,11 @@ arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
  const call=(Action,Address)=>pod?api(Action,{Server:{Session:session,Address}}):api('connect',{Action,Session:session,Plex:Address})
  async function libraries(){
   const n=++sequence,address=server.value
+  const draft=!!session||address!==previous
+  if(draft){
+   form.pendingPlayback=null
+   syncHost.replaceChildren('Loading playback sync options…')
+  }
   if(!address){status.textContent='Sign in with Plex to select a server.';return}
   const current=controls.map(el=>el.value)
   controls.forEach(el=>{el.disabled=true})
@@ -1327,9 +1298,14 @@ arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
     if(wanted&&!list.some(item=>item.Key===wanted))el.add(new Option('Saved library '+wanted+' (unavailable)',wanted))
     el.value=wanted
    })
+   if(draft)draftPlayback(form,syncHost,list,pod)
+   else if(!syncHost.dataset.loaded){
+    syncHost.dataset.loaded='1'
+    syncHost.querySelector('[data-find]')?.click()
+   }
    listedAddress=address
    status.textContent=list.length?'Signed in. Choose your libraries and save.':'No compatible libraries found.'
-  }catch(e){if(n===sequence)status.textContent=e.message}
+  }catch(e){if(n===sequence){status.textContent=e.message;if(draft)syncHost.textContent='Refresh libraries to configure playback sync.'}}
   finally{if(n===sequence)controls.forEach(el=>el.disabled=false)}
  }
  const refresh=document.createElement('button')
@@ -1425,5 +1401,50 @@ function playbackPanel(form,provider,saved){
  const body=form.querySelector('.drawerBody')||form
  body.querySelector('[role=status]').before(host)
  if(saved)desk.mediaServers(host)
+ else if(provider==='Plex')host.innerHTML='<h3>Playback sync</h3><p>Sign in to choose libraries for playback sync.</p>'
  else host.innerHTML='<h3>Playback sync</h3><p>Save the connection and reopen it to link libraries.</p>'
+}
+
+function draftPlayback(form,host,list,pod){
+ host.innerHTML='<h3>Playback sync</h3><p>Optional two-way sync shares playback history with the connected Plex account. Choose a library for each folder or leave sync off. Changes apply when you save.</p>'
+ const roots=pod?['Audio','Video'].map(kind=>[kind,prefs[kind]?.Root]):['TV Shows','Movies','Creators'].map(kind=>[kind,destination({Kind:kind})])
+ const rows=[]
+ for(const [kind,root] of roots){
+  if(!root)continue
+  const label=document.createElement('label'),select=document.createElement('select')
+  label.textContent=kind+' · '+root
+  select.add(new Option('Off',''))
+  for(const item of list){
+   if((item.Type==='artist')!==(kind==='Audio'))continue
+   select.add(new Option(item.Title+' · '+item.Type,item.Key))
+  }
+  label.append(select)
+  host.append(label)
+  rows.push({root,select})
+ }
+ const interval=document.createElement('label'),minutes=document.createElement('select')
+ interval.textContent='Check for changes'
+ for(const n of [1,5,15,30,60])minutes.add(new Option('Every '+n+' min',n))
+ minutes.value='15'
+ interval.append(minutes)
+ host.append(interval)
+ form.pendingPlayback=()=>rows.flatMap(({root,select})=>{
+  const item=list.find(x=>x.Key===select.value)
+  return item?[{Op:'enable',Server:'Plex',Library:item.Key,Kind:item.Type,Local:root,Remote:root,Minutes:Number(minutes.value),Label:'Plex · '+item.Title+' · Connected account'}]:[]
+ })
+}
+async function confirmPlayback(form){
+ const pending=form.pendingPlayback?.()||[]
+ const requests=pending.filter((q,i)=>pending.findIndex(other=>other.Local===q.Local&&other.Library===q.Library)===i)
+ if(!requests.length)return []
+ if(!await arrConfirm('Enable two-way playback sync','Share playback history with this Plex account for '+requests.map(x=>x.Label+' ('+x.Local+')').join(', ')+'? Progress can be copied in both directions.'))return null
+ return requests
+}
+async function applyPlayback(requests,pod){
+ const failed=[]
+ for(const q of requests){
+  try{await (pod?api('playbackSync',{Sync:q}):api('playback-sync',q))}
+  catch(e){failed.push(q.Label+' · '+e.message)}
+ }
+ return failed.length?'Plex saved. Check playback sync for '+failed.join(', '):''
 }

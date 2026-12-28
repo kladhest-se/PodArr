@@ -1,7 +1,0 @@
-# TubeMeta for Plex TV libraries
-
-In Settings → Media Servers, enable TubeMeta and copy the private provider URL. Use a trusted HTTPS address reachable from the Plex host. If you opened this app through localhost, replace that hostname with the address Plex can reach. Treat the full URL as a password. It grants read access to YouTube metadata, including undownloaded episodes. Keep the application behind authentication and redact the URL in proxy logs.
-
-In Plex Settings → Metadata Agents, add the provider URL, then create an agent with it as the primary provider. Use that agent on a separate test TV Shows library. Each app has a distinct provider. No additional TubeMeta service or package is required. The Test provider button checks the app catalog from the browser. Confirm Plex connectivity separately.
-
-Each YouTube channel or playlist is a series. Conventional TV, movies, RSS audio and audiobooks are excluded. Existing filenames are unchanged. Plex must detect files as episodes before matching. If possible, use season and episode coordinates in filenames. The provider reads SxxExx from the file or uses existing app episode fields, then assigns numbers in source order within the release year (season 1 for undated items). Same-day ambiguous date matches are withheld. Back up tubemeta-cache.json with the app data to retain positions across reordering. Changes may take a minute to appear. Disable or replace the URL to revoke it. After replacing a URL, update the Plex provider registration.

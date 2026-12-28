@@ -9,10 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
-type libraryChoice struct{ Key, Title, Type string }
+type libraryChoice struct {
+	Key, Title, Type string
+	Location         []struct{ Path string }
+}
 
 func (a *App) plexChoices(ctx context.Context, session, address string) ([]libraryChoice, error) {
 	a.Lock()
@@ -32,6 +36,9 @@ func (a *App) plexChoices(ctx context.Context, session, address string) ([]libra
 	if token == "" {
 		return nil, errors.New("Sign in again and select a Plex server")
 	}
+	return plexLibraries(ctx, address, token)
+}
+func plexLibraries(ctx context.Context, address, token string) ([]libraryChoice, error) {
 	req, e := http.NewRequestWithContext(ctx, "GET", address+"/library/sections", nil)
 	if e != nil {
 		return nil, errors.New("Invalid Plex server")
@@ -57,4 +64,52 @@ func (a *App) plexChoices(ctx context.Context, session, address string) ([]libra
 		}
 	}
 	return choices, nil
+}
+
+// Prefer the most specific folder. A unique podcast title also works across different mounts.
+func podcastSection(list []libraryChoice, kind, root string) string {
+	best, key := 0, ""
+	root = filepath.Clean(root)
+	for _, lib := range list {
+		if !(kind == "Audio" && lib.Type == "artist" || kind == "Video" && (lib.Type == "show" || lib.Type == "movie")) {
+			continue
+		}
+		score := 0
+		title := strings.ToLower(strings.TrimSpace(lib.Title))
+		if title == strings.ToLower(kind+" Podcasts") || title == strings.ToLower(kind+" Podcast") {
+			score = 1
+		}
+		for _, loc := range lib.Location {
+			path := filepath.Clean(loc.Path)
+			if filepath.IsAbs(path) && path != "/" && inside(path, root) {
+				score = max(score, 2+len(path))
+			}
+		}
+		if score > best {
+			best, key = score, lib.Key
+		} else if score == best && key != lib.Key {
+			key = ""
+		}
+	}
+	return key
+}
+
+func (a *App) resolvePodcastSections(ctx context.Context, c *connectionConfig) error {
+	if c.Plex == "" || c.PlexSection != "" || strings.Contains(c.Plex, "/library/sections/") || c.PlexAudioSection != "" && c.PlexVideoSection != "" {
+		return nil
+	}
+	list, err := plexLibraries(ctx, c.Plex, c.PlexToken)
+	if err != nil {
+		return err
+	}
+	a.Lock()
+	prefs := a.prefs
+	a.Unlock()
+	if c.PlexAudioSection == "" {
+		c.PlexAudioSection = podcastSection(list, "Audio", prefs.Audio.Root)
+	}
+	if c.PlexVideoSection == "" {
+		c.PlexVideoSection = podcastSection(list, "Video", prefs.Video.Root)
+	}
+	return nil
 }

@@ -11,7 +11,7 @@ PodArr is a self-hosted library for audio and video podcasts. Find a show, subsc
 
 Video conversion is optional. To pair [BrokkrMedia](https://github.com/kladhest-se/BrokkrMedia), open **Settings → Connections**.
 
-[Local and Synology setup](SETUP.md) · [Plex setup](TUBEMETA.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
+[Local and Synology setup](SETUP.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
 
 ## Build the Synology SPK
 
@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0045-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0046-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0045-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0046-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -41,7 +41,9 @@ Back up your configuration and database, then select the SPK in **DSM → Packag
 
 ## Connections
 
-In **Settings → Connections**, choose **Add connection → Plex → Sign in with Plex**. Approve access, select your server and libraries, then save.
+In **Settings → Connections**, choose **Add connection → Plex → Sign in with Plex**. Approve access and select a server. Under Playback sync, optionally choose a library for each folder and a sync interval. Save and confirm to share playback history in both directions. Leave sync off for library refreshes only.
+
+Automatic refresh matches the most specific Plex folder for each podcast type. If mount paths differ, PodArr looks for a unique Audio Podcasts or Video Podcasts library of the right type. Use Test to check both routes. Set individual audio or video overrides if needed. Existing manual selections take precedence.
 
 For optional conversions, open the app over HTTPS and choose **BrokkrMedia → Configure**. Enter the worker HTTPS address, select **Connect with BrokkrMedia**, and approve the displayed app address in the dashboard. Return to the app and select **Test and save**.
 
@@ -65,6 +67,6 @@ In Media Management, use Edit naming separately for audio and video podcasts. En
 
 ### Playback sync and worker storage
 
-Open Settings → Connections and select the saved Plex or Jellyfin connection. Plex loads the available libraries from the saved server. Use Refresh libraries to retry. Library scans require permission on the server. Under Playback sync, use Find libraries, select a library and compare files before enabling sync. The optional private metadata provider is under Settings → Metadata.
+Open Settings → Connections and select the saved Plex or Jellyfin connection. Plex loads the available libraries from the saved server. Use Refresh libraries to retry. Library scans require permission on the server. Under Playback sync, use Find libraries, select a library and compare files before enabling sync.
 
 Choose Add connection → BrokkrMedia. Set Media root to the parent of the mapped library folders. For a file under `/media/tv`, use `/media` and map `tv` on the worker. Leave Shared base directory empty for HTTPS delivery. For shared delivery enter the client path to the worker’s `BaseDir`. The app uses `finished/podarr` within it. Test and save verifies that both devices see the same output directory. Previously configured output folders remain usable.
