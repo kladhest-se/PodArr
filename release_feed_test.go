@@ -65,3 +65,38 @@ func TestDevelopmentMigration(t *testing.T) {
 		t.Fatal(e, x)
 	}
 }
+
+func TestDevelopmentGuard(t *testing.T) {
+	db, e := sql.Open("sqlite", ":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	a := &App{db: db}
+	ctx := t.Context()
+	x, e := a.releaseFeed(ctx, "updateSource", "")
+	if e != nil || x.Target != "stable" || x.DevelopmentOnly {
+		t.Fatal(e, x)
+	}
+	for _, target := range []string{"branch:main", "stable"} {
+		if _, e = a.releaseFeed(ctx, "saveSource", target); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if locked, err := developmentGuard(db, strings.Repeat("a", 40)); !locked || err != nil {
+		t.Fatal(locked, err)
+	}
+	x, e = a.releaseFeed(ctx, "updateSource", "")
+	if e != nil || x.Target != "branch:main" || !x.DevelopmentOnly {
+		t.Fatal(e, x)
+	}
+	if _, e = a.releaseFeed(ctx, "saveSource", "stable"); e != developmentOnly {
+		t.Fatal(e)
+	}
+	updateStep("Test step")
+	x, e = a.releaseFeed(ctx, "updateProgress", "")
+	if e != nil || len(x.Steps) == 0 || !strings.HasSuffix(x.Steps[len(x.Steps)-1], "Test step") {
+		t.Fatal(e, x)
+	}
+}

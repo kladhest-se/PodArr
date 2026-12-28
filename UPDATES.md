@@ -1,6 +1,6 @@
 # Application updates
 
-Open System → Updates. Releases follows published GitHub releases, excluding pre-releases. Development follows the newest commit on main. Choose a channel, check for updates and confirm installation. Checks alone never install software.
+Open System → Updates. Stable is the default and follows published GitHub releases, excluding pre-releases. Development follows the newest commit on main. Choose a channel, check for updates and confirm installation. Checks alone never install software.
 
 ## First installation
 
@@ -16,6 +16,6 @@ The updater trusts GitHub and this repository's publishers. Protect main, releas
 
 ## Recovery
 
-Wait for downloads to finish. Updating interrupts playback. The app backs up SQLite before switching. Keep a separate backup of credentials and configuration. Restore bundled app switches executables without reverting the database.
+Wait for downloads to finish. Updating interrupts playback. The app backs up SQLite before switching. Keep a separate backup of credentials and configuration. Once a Development build runs, the in-app updater locks that database to Development and disables Restore bundled app. Keep a separate backup from before the switch.
 
 If the service cannot start, stop it and rename the active file under app-updates/<bundle> in the app data folder, then restart. Restore a compatible database backup if needed. Old builds remain in that folder until removed while stopped.

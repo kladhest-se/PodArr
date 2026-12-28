@@ -3,7 +3,7 @@ function updatePanel(host,slug,version){
  const repo='https://github.com/kladhest-se/'+slug
  host.innerHTML=`<section class="updateHub">
  <div class="buildBar"><div><small>Installed application</small><h3>${pod?'PodArr':'PlayArr'} <span data-build></span></h3><small data-platform></small></div>
- <label>Update channel<select id="channelPick" disabled><option value="stable">Releases</option><option value="branch:main">Development</option></select></label></div>
+ <label>Update channel<select id="channelPick" disabled><option value="stable">Stable</option><option value="branch:main">Development</option></select></label></div>
  <p data-hint></p><div class="buildActions"><button id="checkTools">Check for updates</button><button class="primary" data-apply hidden>Install update</button><button data-reset hidden>Restore bundled app</button><a target="_blank" rel="noopener">View on GitHub ↗</a></div>
  <p role="status" aria-live="polite"></p><div data-history></div></section>${pod?'<h3>Download tools</h3><p class="muted" data-managed></p><div id="podTools"></div><h3>Update history</h3><section class="panel" data-updates></section>':''}`
  const get=s=>host.querySelector(s),pick=get('select'),note=get('[role=status]'),check=get('#checkTools'),install=get('[data-apply]'),reset=get('[data-reset]'),history=get('[data-history]')
@@ -12,7 +12,8 @@ function updatePanel(host,slug,version){
  function busy(b){
   if(b)check.dataset.checking='1';else delete check.dataset.checking
   check.disabled=b||!!check.dataset.busy
-  install.disabled=reset.disabled=pick.disabled=b
+  install.disabled=reset.disabled=b
+  pick.disabled=b||!!state?.DevelopmentOnly
  }
  function timeline(items){
   history.replaceChildren()
@@ -41,7 +42,8 @@ function updatePanel(host,slug,version){
   get('a').href=repo+(dev?'/commits/main':'/releases')
   ref=x.Options?.[x.Target]
   install.hidden=legacy||!x.Ready||!ref
-  reset.hidden=!x.Overlay||!x.CanInstall
+  reset.hidden=x.DevelopmentOnly||!x.Overlay||!x.CanInstall
+  if(x.DevelopmentOnly)get('[data-hint]').textContent='Development updates only. This database may be incompatible with Stable.'
   const cache=slug+'.changes.'+x.Target
   let last
   try{
@@ -72,22 +74,62 @@ function updatePanel(host,slug,version){
   }catch(e){note.textContent=e.message}finally{busy(false)}
  }
  pick.onchange=async()=>{
+  if(pick.value==='branch:main'&&!await arrConfirm('Switch to Development','Development builds can be unstable and may change your SQLite database. Once a Development build runs, you cannot switch back to Stable or restore the bundled app here. Keep a separate backup before installing.')){
+   pick.value=state.Target
+   return
+  }
   busy(true)
   try{await call('saveSource',pick.value);await read(true)}catch(e){pick.value=state?.Target||'';note.textContent=e.message}finally{busy(false)}
  }
  async function apply(target){
   const restore=target==='@bundle'
-  if(!await arrConfirm(restore?'Restore app':'Install update',(restore?'Restore the bundled app':'Install '+short(target))+' and restart? This saves a database backup and interrupts playback. The package or image stays installed.'))return
-  busy(true);note.textContent='Preparing the application and database backup…'
-  try{
-   await call('installBuild',target)
-   note.textContent='Restarting…'
-   for(let n=0;n<45&&host.isConnected;n++){
-    await new Promise(resolve=>setTimeout(resolve,1500))
-    try{const x=await call('updateSource');if(restore?!x.Overlay:x.Installed===target){location.reload();return}}catch{}
+  const warn=!restore&&state.Target==='branch:main'&&!state.DevelopmentOnly?' Development may change the database. You cannot switch back to Stable or the bundled app after installation.':''
+  if(!await arrConfirm(restore?'Restore app':'Install update',(restore?'Restore the bundled app':'Install '+short(target))+' and restart? This saves a database backup and interrupts playback.'+warn))return
+  const d=document.createElement('dialog')
+  d.className='arrConversions updateLog'
+  d.setAttribute('aria-label','Application update')
+  d.innerHTML='<div class="spread"><h2>Application update</h2><button type="button" aria-label="Close">×</button></div><p></p><progress aria-label="Update in progress"></progress><ol role="log"></ol><p role="status"></p>'
+  const log=d.querySelector('ol'),status=d.querySelector('[role=status]')
+  d.querySelector('p').textContent=restore?'Restoring bundled app':'Installing '+short(target)
+  d.querySelector('button').onclick=()=>d.close()
+  d.onclose=()=>d.remove()
+  document.body.append(d);d.showModal()
+  let done=false,timer
+  function append(lines){
+   for(const line of (lines||[]).slice(log.children.length)){
+    const row=document.createElement('li');row.textContent=line;log.append(row)
    }
-   note.textContent='Restart could not be confirmed. Check the service log and reload.'
-  }catch(e){note.textContent=e.message}finally{busy(false)}
+  }
+  function report(message){status.textContent=note.textContent=message}
+  async function poll(){
+   try{const x=await call('updateProgress');if(!done)append(x.Steps)}catch{}
+   if(!done)timer=setTimeout(poll,500)
+  }
+  busy(true);report('Preparing update…')
+  timer=setTimeout(poll,350)
+  try{
+   const result=await call('installBuild',target)
+   append(result.Steps)
+   report('Waiting for the application to restart…')
+   for(let n=0;n<45;n++){
+    await new Promise(resolve=>setTimeout(resolve,1500))
+    let x
+    try{x=await call('updateSource')}catch{continue}
+    if(restore?!x.Overlay:x.Installed===target){
+     report('Update complete. The application restarted successfully.')
+     const close=d.querySelector('button')
+     close.textContent='Reload';close.setAttribute('aria-label','Reload')
+     d.onclose=()=>location.reload()
+     if(!d.open)location.reload()
+     return
+    }
+    if(log.lastChild?.textContent.includes('Restart failed'))break
+   }
+   report('Restart could not be confirmed. Check the service log and reload.')
+  }catch(e){
+   try{append((await call('updateProgress')).Steps)}catch{}
+   report('Update failed. '+e.message)
+  }finally{done=true;clearTimeout(timer);d.querySelector('progress').remove();busy(false)}
  }
  install.onclick=()=>apply(ref);reset.onclick=()=>apply('@bundle')
  check.addEventListener('click',()=>read(true));read(false)

@@ -503,3 +503,7 @@ dialog[open] .connectionSync [hidden]{display:none}
 dialog[open] .connectionSync .auditBar{flex-wrap:wrap;gap:8px}
 dialog.settingsEditor[open] .arrChoices button{flex-direction:row;justify-content:space-between;align-items:center}
 dialog.settingsEditor[open] .arrChoices button:enabled::after{content:'›';font-size:22px;color:var(--arr-accent)}
+
+.updateLog progress{width:100%;accent-color:var(--arr-accent)}
+.updateLog ol{list-style:none;padding:0;line-height:1.55;font-variant-numeric:tabular-nums}
+.updateLog li{padding:12px 0;border-bottom:1px solid var(--arr-line);white-space:pre-wrap}

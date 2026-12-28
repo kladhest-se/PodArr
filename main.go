@@ -780,7 +780,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Encode(true)
 		return
-	case "updateSource", "saveSource", "checkUpdates", "installBuild":
+	case "updateProgress", "updateSource", "saveSource", "checkUpdates", "installBuild":
 		result, e := a.releaseFeed(r.Context(), q.Action, q.ID)
 		if e != nil {
 			fail(e.Error())
@@ -1378,7 +1378,10 @@ func main() {
 	if e = a.loadSettings(); e != nil {
 		log.Fatal(e)
 	}
-	if e = a.loadLibrary(); e != nil {
+	if _, err := developmentGuard(db, buildRef); err != nil {
+		log.Fatal(err)
+	}
+	if err := a.loadLibrary(); err != nil {
 		log.Fatal(e)
 	}
 	for i := range a.channels {

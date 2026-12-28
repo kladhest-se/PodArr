@@ -141,7 +141,7 @@ func launchUpdate(dir string) {
 		return
 	}
 	bundlePath = self
-	updateHome = filepath.Join(dir, "app-updates", "0.1-0051")
+	updateHome = filepath.Join(dir, "app-updates", "0.1-0052")
 	os.Setenv("ARR_LAUNCHER", bundlePath)
 	os.Setenv("ARR_SLOT", updateHome)
 	data, e := os.ReadFile(filepath.Join(updateHome, "active"))
@@ -182,6 +182,7 @@ func stageBinary(ctx context.Context, asset releaseAsset, ref string) (string, e
 	if e != nil {
 		return "", e
 	}
+	updateStep("Downloading the Linux application")
 	res, e := client.Do(req)
 	if e != nil {
 		return "", errors.New("release download failed")
@@ -196,6 +197,7 @@ func stageBinary(ctx context.Context, asset releaseAsset, ref string) (string, e
 	}
 	defer os.Remove(tmp.Name())
 	digest := strings.TrimPrefix(asset.Digest, "sha256:")
+	updateStep("Checking file size and SHA-256 during transfer")
 	e = checkPayload(res.Body, tmp, asset.Size, digest)
 	if e == nil {
 		e = tmp.Chmod(0700)
@@ -209,6 +211,7 @@ func stageBinary(ctx context.Context, asset releaseAsset, ref string) (string, e
 	if e != nil {
 		return "", e
 	}
+	updateStep("Verifying application identity and build")
 	probe, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	got, e := exec.CommandContext(probe, tmp.Name(), "--update-probe").Output()
@@ -223,12 +226,23 @@ func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 	if !updateAllowed || a.access.open.Load() || updateHome == "" || !switching.CompareAndSwap(false, true) {
 		return x, errors.New("updater unavailable or busy")
 	}
+	updateProgress.Lock()
+	updateProgress.lines = nil
+	updateProgress.Unlock()
+	updateStep("Checking the update request and active downloads")
 	started := false
 	defer func() {
 		if !started {
 			switching.Store(false)
 		}
 	}()
+	locked, err := developmentGuard(a.db, buildRef)
+	if err != nil {
+		return x, err
+	}
+	if locked && !commitID.MatchString(ref) {
+		return x, developmentOnly
+	}
 	a.Lock()
 	for _, c := range a.channels {
 		for _, v := range c.Episodes {
@@ -246,6 +260,7 @@ func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 	digest := ""
 	if ref != "@bundle" {
 		var e error
+		updateStep("Checking the latest GitHub build")
 		x, e = a.readSource(ctx, http.DefaultClient, "checkUpdates", "")
 		if e != nil || !x.Ready || x.Options[x.Target] != ref {
 			return x, errors.New("build changed or unavailable, check again")
@@ -256,6 +271,7 @@ func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 		}
 		path = filepath.Join(updateHome, digest)
 	}
+	updateStep("Creating a SQLite backup")
 	backup := filepath.Join(a.data, "backup-"+time.Now().Format("20060102-150405")+".db")
 	if e := os.MkdirAll(filepath.Dir(backup), 0700); e != nil {
 		return x, e
@@ -264,6 +280,7 @@ func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 		return x, fmt.Errorf("database backup failed: %w", e)
 	}
 	_ = os.WriteFile(backup+".update", nil, 0600)
+	updateStep("Database backup complete. Switching application files")
 	active := filepath.Join(updateHome, "active")
 	if digest == "" {
 		if e := os.Remove(active); e != nil && !os.IsNotExist(e) {
@@ -292,11 +309,14 @@ func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 		label = "Restoring bundled application"
 	}
 	a.event("PodArr update", label)
+	updateStep("Restart requested")
+	x.Steps = updateSnapshot()
 	started = true
 	go func() {
 		time.Sleep(time.Second)
 		if err := syscall.Exec(path, []string{path}, os.Environ()); err != nil {
 			a.event("PodArr update", "Restart failed")
+			updateStep("Restart failed. Check the service log.")
 			log.Print("Update restart failed: ", err)
 			os.Remove(active)
 			switching.Store(false)

@@ -39,7 +39,7 @@ func (a *App) externalAPI(w http.ResponseWriter, r *http.Request) bool {
 	var result any
 	switch strings.TrimPrefix(path, "/api/v1/") {
 	case "system/status":
-		result = map[string]any{"appName": "PodArr", "version": "0.1-0051", "channels": len(a.channels), "ready": a.media != nil}
+		result = map[string]any{"appName": "PodArr", "version": "0.1-0052", "channels": len(a.channels), "ready": a.media != nil}
 	case "library":
 		result = append([]Channel{}, a.channels...)
 	case "queue", "history":
