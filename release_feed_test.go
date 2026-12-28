@@ -100,3 +100,33 @@ func TestDevelopmentGuard(t *testing.T) {
 		t.Fatal(e, x)
 	}
 }
+
+func TestOpenModeUpdate(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	a := &App{db: db}
+	a.access.open.Store(true)
+	old, home := updateAllowed, updateHome
+	defer func() { updateAllowed, updateHome = old, home }()
+	updateAllowed = true
+	updateHome = t.TempDir()
+	ctx := t.Context()
+	if _, err = a.releaseFeed(ctx, "saveSource", "branch:main"); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("b", 40)
+	x, err := a.readSource(ctx, &http.Client{Transport: mainFixture{sha}}, "checkUpdates", "")
+	if err != nil || !x.CanInstall || !x.Ready {
+		t.Fatal(err, x)
+	}
+	if _, err = developmentGuard(db, sha); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.applyBuild(ctx, "@bundle"); err != developmentOnly {
+		t.Fatal("expected downgrade protection in open mode", err)
+	}
+}

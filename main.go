@@ -1367,7 +1367,7 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
-	updateAllowed = deployment() != "Standalone" && ((login != nil && !login.DisableLogin) || (login == nil && password != ""))
+	updateAllowed = deployment() != "Standalone"
 	a := &App{db: db, media: root, data: data, covers: make(chan string, 256)}
 	a.access.login = login
 	a.access.password = password

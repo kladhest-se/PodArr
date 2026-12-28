@@ -4,7 +4,7 @@ Open System → Updates. Stable is the default and follows published GitHub rele
 
 ## First installation
 
-Install the updater-enabled SPK once through DSM or rebuild Docker with `docker compose up -d --build`. Enable login. Keep the application data directory private, persistent, writable and executable by the service account. No Docker socket or DSM admin access is needed.
+Install the updater-enabled SPK once through DSM or rebuild Docker with `docker compose up -d --build`. In open mode anyone with access to the app can install updates and restart it. Keep the application data directory private, persistent, writable and executable by the service account. No Docker socket or DSM admin access is needed.
 
 An update replaces the running application and embedded UI. Use Package Center or rebuild the image for dependencies, package scripts and image changes. The bundle number stays the same during in-app updates. A new bundle number starts with its bundled app.
 

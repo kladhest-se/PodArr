@@ -51,7 +51,7 @@ function updatePanel(host,slug,version){
    last=JSON.parse(localStorage.getItem(cache))
   }catch{}
   timeline(legacy?[]:x.History||last?.entries)
-  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check GitHub for builds and release notes.':!ref?(x.Errors?.length?x.Errors[0]:'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a login-enabled Synology or Docker build.':x.Ready?'Ready to install':x.Errors?.[0]||(dev?'Waiting for the Linux build of this commit. Check again after GitHub Actions finishes.':'No compatible build available yet.'))
+  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check GitHub for builds and release notes.':!ref?(x.Errors?.length?x.Errors[0]:'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a supported Synology or Docker build.':x.Ready?'Ready to install':x.Errors?.[0]||(dev?'Waiting for the Linux build of this commit. Check again after GitHub Actions finishes.':'No compatible build available yet.'))
   if(!legacy&&!x.History?.length&&last?.at)note.textContent+=' Showing changes from '+new Date(last.at).toLocaleString()+'.'
  }
  async function read(checked){

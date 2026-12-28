@@ -69,10 +69,10 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 	}
 	x.DevelopmentOnly = locked
 	x.Platform = deployment()
-	x.CanInstall = updateAllowed && !a.access.open.Load()
+	x.CanInstall = updateAllowed
 	x.Installed = buildRef
 	x.Overlay = buildRef != ""
-	x.Bundle = "0.1-0052"
+	x.Bundle = "0.1-0053"
 	if updateHome != "" {
 		x.Bundle = filepath.Base(updateHome)
 	}

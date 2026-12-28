@@ -141,7 +141,7 @@ func launchUpdate(dir string) {
 		return
 	}
 	bundlePath = self
-	updateHome = filepath.Join(dir, "app-updates", "0.1-0052")
+	updateHome = filepath.Join(dir, "app-updates", "0.1-0053")
 	os.Setenv("ARR_LAUNCHER", bundlePath)
 	os.Setenv("ARR_SLOT", updateHome)
 	data, e := os.ReadFile(filepath.Join(updateHome, "active"))
@@ -223,7 +223,7 @@ func stageBinary(ctx context.Context, asset releaseAsset, ref string) (string, e
 
 func (a *App) applyBuild(ctx context.Context, ref string) (channelInfo, error) {
 	var x channelInfo
-	if !updateAllowed || a.access.open.Load() || updateHome == "" || !switching.CompareAndSwap(false, true) {
+	if !updateAllowed || updateHome == "" || !switching.CompareAndSwap(false, true) {
 		return x, errors.New("updater unavailable or busy")
 	}
 	updateProgress.Lock()
