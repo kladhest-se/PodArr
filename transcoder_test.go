@@ -82,6 +82,12 @@ func TestArrTLS(t *testing.T) {
 	if e != nil || x.State != "Connected" {
 		t.Fatal(e, x)
 	}
+	if os.Getenv("POOL_TEST") != "" {
+		status := cfg.capacity(ctx, arrJob{Op: "convert"})
+		if status.Busy || status.FreeSlots != 1 {
+			t.Fatal(status)
+		}
+	}
 	bad := cfg
 	bad.Pair = wrong
 	if _, _, e = bad.call(ctx, arrJob{Op: "test"}, nil); e == nil {
@@ -103,6 +109,63 @@ func TestArrTLS(t *testing.T) {
 	x, _, e = cfg.call(ctx, job, func(arrResponse) {})
 	if e != nil || x.State != "Eligible" {
 		t.Fatal(e, x)
+	}
+	if os.Getenv("POOL_TEST") != "" {
+		// A second instance sees the same media but has a paused queue.
+		pausedDir := t.TempDir()
+		runPaused := func(args ...string) string {
+			cmd := exec.Command(bin, args...)
+			cmd.Dir = pausedDir
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		runPaused("init")
+		pausedCode := runPaused("pair", arrName)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := listener.Addr().String()
+		listener.Close()
+		if err = os.WriteFile(filepath.Join(pausedDir, "config.json"), []byte(strings.Replace(string(config), addr, host, 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(pausedDir, "dashboard.json"), []byte(`{"Paused":true}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin)
+		cmd.Dir = pausedDir
+		cmd.Env = append(os.Environ(), "BROKKR_STATE="+pausedDir)
+		if err = cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { cmd.Process.Kill(); cmd.Wait() }()
+		p := new(App)
+		p.arr.dir = t.TempDir()
+		p.arr.Config = arrConfig{Address: "https://" + host, Pair: pausedCode, Prefix: dir}
+		for range 60 {
+			if p.arr.Config.capacity(ctx, job).Reason == "Paused" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if p.arr.Config.capacity(ctx, job).Reason != "Paused" {
+			t.Fatal("primary not paused")
+		}
+		response := httptest.NewRecorder()
+		p.arrAction(response, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "addWorker", Config: cfg})
+		if response.Code != 200 || strings.Contains(response.Body.String(), strings.Split(code, ".")[2]) {
+			t.Fatal("additional worker")
+		}
+		p.arr.Jobs = []arrJob{job}
+		p.arr.Jobs[0].State = "Queued"
+		p.arrStep()
+		if j := p.arr.Jobs[0]; j.State != "Eligible" || j.Worker != cfg.Address {
+			t.Fatal("routing", j)
+		}
 	}
 	job.Op = "convert"
 	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})

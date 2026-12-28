@@ -28,6 +28,8 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
+	Worker  string
+	retryAt time.Time
 	arrItem
 	ID, Op, State, Detail string
 	Percent               int
@@ -35,6 +37,7 @@ type arrJob struct {
 	Expires               int64
 }
 type arrConfig struct {
+	skipQueue             bool
 	Finished              string
 	Address, Pair, Prefix string
 	Auto                  bool
@@ -48,13 +51,13 @@ type arrQueue struct {
 	pending, origin string
 	deadline        time.Time
 	sync.Mutex
-	loop    bool
-	dir     string
-	Config  arrConfig
-	Jobs    []arrJob
-	Paused  bool
-	cancel  context.CancelFunc
-	running string
+	loop   bool
+	dir    string
+	Config arrConfig
+	Jobs   []arrJob
+	Paused bool
+	Pool   []arrConfig
+	active map[string]context.CancelFunc
 }
 type arrResponse struct {
 	File                  string
@@ -119,6 +122,9 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	req, e := http.NewRequestWithContext(ctx, "POST", c.Address+"/v1/job", bytes.NewReader(b))
 	if e != nil {
 		return fail("Invalid server URL")
+	}
+	if c.skipQueue {
+		req.Header.Set("X-Brokkr-Queue", "skip")
 	}
 	req.Header.Set("X-Transcode-Client", arrName)
 	req.Header.Set("X-Arr-Client", arrName) // Legacy worker
@@ -270,7 +276,7 @@ func (a *App) startConversionLoopLocked() {
 				}
 			}
 			q.Unlock()
-			a.arrStep()
+			go a.arrStep()
 		}
 	}()
 }
@@ -331,6 +337,8 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	defer q.Unlock()
 	fail := func(s string) { http.Error(w, s, 400) }
 	previous := q.Config
+	previousPool := q.Pool
+	var statuses []workerStatus
 	note := ""
 	switch c.Op {
 	case "register":
@@ -340,7 +348,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			fail("Enter the HTTPS worker address")
 			return
 		}
-		if q.running != "" {
+		if len(q.active) > 0 {
 			fail("Pause conversions first")
 			return
 		}
@@ -353,7 +361,27 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		json.NewEncoder(w).Encode(map[string]bool{"Linked": q.Config.Pair != ""})
 		return
 	case "status":
-	case "test", "save":
+	case "capacity":
+		if q.Config.Pair == "" {
+			fail("Connect a worker first")
+			return
+		}
+		pool := append([]arrConfig{q.Config}, q.Pool...)
+		q.Unlock()
+		statuses = poolStatus(req.Context(), pool, arrJob{Op: "convert"})
+		q.Lock()
+	case "removeWorker":
+		if len(q.active) > 0 {
+			fail("Pause conversions first")
+			return
+		}
+		for i, worker := range q.Pool {
+			if worker.Address == c.ID {
+				q.Pool = append(q.Pool[:i:i], q.Pool[i+1:]...)
+				break
+			}
+		}
+	case "test", "save", "addWorker":
 		cfg := c.Config
 		cfg.Address = strings.TrimRight(strings.TrimSpace(cfg.Address), "/")
 		cfg.Pair = strings.TrimSpace(cfg.Pair)
@@ -365,6 +393,10 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			cfg.Pair = arrName + "." + c.Certificate + "." + q.pending
 		}
 		if cfg.Pair == "" {
+			if cfg.Address != q.Config.Address || c.Op == "addWorker" {
+				fail("Pair this worker separately")
+				return
+			}
 			cfg.Pair = q.Config.Pair
 		}
 		ctx, cancel := context.WithTimeout(req.Context(), 15*time.Second)
@@ -385,8 +417,27 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			return
 		}
 		note = x.Detail
-		if c.Op == "save" {
-			if q.running != "" {
+		if c.Op == "save" || c.Op == "addWorker" {
+			if len(q.active) > 0 || q.Config != previous || c.Certificate != "" && cfg.Pair != arrName+"."+c.Certificate+"."+q.pending {
+				fail("Worker settings changed or queue active. Pause and retry.")
+				return
+			}
+			for _, other := range q.Pool {
+				if other.Address == cfg.Address {
+					fail("Worker already paired")
+					return
+				}
+			}
+		}
+		if c.Op == "addWorker" {
+			if q.Config.Pair == "" || q.Config.Address == cfg.Address || len(q.Pool) >= 7 {
+				fail("Use a different worker address. Up to eight workers are supported.")
+				return
+			}
+			q.Pool = append(q.Pool, cfg)
+			q.pending = ""
+		} else if c.Op == "save" {
+			if len(q.active) > 0 {
 				fail("Pause active conversion before changing server")
 				return
 			}
@@ -397,12 +448,13 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			q.pending = ""
 		}
 	case "disconnect":
-		if q.running != "" {
+		if len(q.active) > 0 {
 			fail("Pause first")
 			return
 		}
 		q.pending = ""
 		q.Config = arrConfig{}
+		q.Pool = nil
 		q.Paused = true
 	case "scan":
 		if q.Config.Pair == "" {
@@ -414,8 +466,8 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		}
 	case "pause":
 		q.Paused = true
-		if q.cancel != nil {
-			q.cancel()
+		for _, cancel := range q.active {
+			cancel()
 		}
 	case "resume":
 		q.Paused = false
@@ -432,10 +484,10 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 					j.State = "Queued"
 				}
 			case "cancel":
-				if j.State == "Queued" || j.State == "Waiting" || j.ID == q.running {
+				if j.State == "Queued" || j.State == "Waiting" || q.active[j.ID] != nil {
 					j.State = "Cancelled"
-					if j.ID == q.running && q.cancel != nil {
-						q.cancel()
+					if q.active[j.ID] != nil {
+						q.active[j.ID]()
 					}
 				}
 			case "retry":
@@ -456,9 +508,10 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		fail("Unknown command")
 		return
 	}
-	if c.Op != "status" && c.Op != "test" && q.save() != nil {
+	if c.Op != "capacity" && c.Op != "status" && c.Op != "test" && q.save() != nil {
 		q.Paused = true
 		q.Config = previous
+		q.Pool = previousPool
 		fail("Cannot save queue")
 		return
 	}
@@ -467,7 +520,11 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	}
 	cfg := q.Config
 	cfg.Pair = ""
-	json.NewEncoder(w).Encode(map[string]any{"Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
+	var addresses []string
+	for _, other := range q.Pool {
+		addresses = append(addresses, other.Address)
+	}
+	json.NewEncoder(w).Encode(map[string]any{"Workers": addresses, "Capacity": statuses, "Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
 }
 func (a *App) arrStep() {
 	q := &a.arr
@@ -485,13 +542,22 @@ func (a *App) arrStep() {
 			}
 		}
 	}
-	if q.Paused || q.Config.Pair == "" {
+	if q.Paused || q.Config.Pair == "" || len(q.active) >= 1+len(q.Pool) {
 		q.Unlock()
 		return
 	}
 	var job arrJob
+nextJob:
 	for _, j := range q.Jobs {
+		if q.active[j.ID] != nil || time.Now().Before(j.retryAt) {
+			continue
+		}
 		if j.State == "Queued" || j.State == "Waiting" {
+			for _, other := range q.Jobs {
+				if q.active[other.ID] != nil && other.Base == j.Base && other.Path == j.Path {
+					continue nextJob
+				}
+			}
 			job = j
 			break
 		}
@@ -502,8 +568,11 @@ func (a *App) arrStep() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
 	defer cancel()
-	q.running = job.ID
-	q.cancel = cancel
+	if q.active == nil {
+		q.active = map[string]context.CancelFunc{}
+	}
+	q.active[job.ID] = cancel
+	pool := append([]arrConfig{q.Config}, q.Pool...)
 	cfg := q.Config
 	q.Unlock()
 	update := func(x arrResponse) {
@@ -513,6 +582,7 @@ func (a *App) arrStep() {
 			j := &q.Jobs[i]
 			if j.ID == job.ID && j.State != "Cancelled" {
 				j.State = x.State
+				j.Worker = job.Worker
 				j.Percent = x.Percent
 				if x.Detail != "" {
 					j.Detail = x.Detail
@@ -521,8 +591,28 @@ func (a *App) arrStep() {
 			}
 		}
 	}
-	update(arrResponse{State: "Checking"})
-	x, tmp, e := cfg.call(ctx, job, update)
+	var x arrResponse
+	var tmp string
+	var e error
+	ready := true
+	if len(pool) > 1 {
+		job.Worker = ""
+		update(arrResponse{State: "Checking", Detail: "Checking worker capacity"})
+		statuses := poolStatus(ctx, pool, job)
+		i := chooseWorker(statuses)
+		if i < 0 {
+			ready = false
+			x = arrResponse{State: "Waiting", Detail: "No worker available. Check worker capacity."}
+		} else {
+			cfg = pool[i]
+			cfg.skipQueue = true
+		}
+	}
+	if ready && ctx.Err() == nil {
+		job.Worker = cfg.Address
+		update(arrResponse{State: "Checking", Detail: "Checking source"})
+		x, tmp, e = cfg.call(ctx, job, update)
+	}
 	if tmp != "" {
 		defer func() {
 			if r, err := os.OpenRoot(job.Base); err == nil {
@@ -567,19 +657,19 @@ func (a *App) arrStep() {
 			x.Detail = e.Error()
 		}
 		j.State = x.State
+		if x.State == "Waiting" {
+			j.retryAt = time.Now().Add(12 * time.Second)
+		}
 		j.Detail = x.Detail
 		j.Percent = x.Percent
 		break
 	}
-	q.running = ""
-	q.cancel = nil
+	delete(q.active, job.ID)
 	if q.save() != nil {
 		q.Paused = true
 	}
 	q.Unlock()
-	if x.State == "Waiting" {
-		time.Sleep(12 * time.Second)
-	}
+
 }
 
 func arrSwap(j arrJob, tmp string, x arrResponse, commit func(string, os.FileInfo) error) error {

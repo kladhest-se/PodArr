@@ -1149,7 +1149,10 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <p>Leave blank to receive files over HTTPS. For shared storage, use the NAS path to this client’s finished folder.</p>
   <label><input type="checkbox"> Convert new video downloads automatically</label>
   <p>Compatible files stay unchanged. Conversions replace the library file and keep a hidden backup for 24 hours. HDR and extra tracks are skipped.</p>
-  <div class="actions"><button data-op="test">Test connection</button><button data-op="save" class="primary">Test and save</button><button data-op="disconnect">Disable and disconnect</button></div></details>
+  <div class="actions"><button data-op="test">Test connection</button><button data-op="save" class="primary">Test and save</button><button hidden data-op="addWorker">Add as extra worker</button><button data-op="disconnect">Disconnect all</button></div>
+  <div data-pool hidden><h3>Worker pool</h3>
+  <p>To add a worker, enter its HTTPS address and pair it above, then choose Add as extra worker. Each worker needs the same media files. Test and save replaces the primary connection.</p>
+  <div data-workers></div><button data-op="capacity">Check capacity</button></div></details>
   <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
   <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
   <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
@@ -1204,7 +1207,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    for(const j of visible){
     const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
     label.textContent=j.Title
-    detail.textContent=[j.State,j.State==='Encoding'?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
+    detail.textContent=[j.State,j.Worker,j.State==='Encoding'?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
     row.append(label,detail)
     function action(op,name){const b=document.createElement('button');b.textContent=name;b.dataset.op=op;b.dataset.id=j.ID;row.append(b)}
     if(j.State==='Eligible')action('convert','Convert')
@@ -1218,18 +1221,35 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   async function send(Op,ID='',initial=false){
    const n=++seq;clearTimeout(timer)
    const q={Op,ID,...(approval||{})}
-   if(['test','save'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value,Finished:finished.value.trim(),Auto:auto.checked}
+   if(['test','save','addWorker'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value,Finished:finished.value.trim(),Auto:auto.checked}
    try{
     const x=await api('transcoder',pod?{Transcoder:q}:q)
     if(!d.open||n!==seq)return
-    if(initial||Op==='save'||Op==='disconnect'){
+    if(initial||Op==='save'||Op==='addWorker'||Op==='disconnect'){
      approval=null
      addr.value=x.Config.Address;prefix.value=x.Config.Prefix||'/volume1';finished.value=x.Config.Finished||'';auto.checked=x.Config.Auto;pair.value=''
      pair.placeholder=x.Linked?'Paired · leave blank to keep':'Paste this app’s private code'
-     d.querySelector('details').open=!x.Linked
+     d.querySelector('details').open=!x.Linked||Op==='addWorker'
     }
     note.textContent=[approval?'Approved · Test and save to finish':x.Linked?'Paired':'Not paired',x.Paused?'Paused':'',x.Note].filter(Boolean).join(' · ')
     d.querySelector('[data-op=disconnect]').hidden=!x.Linked
+    d.querySelector('[data-op=addWorker]').hidden=!x.Linked
+    d.querySelector('[data-pool]').hidden=!x.Linked
+    if(initial||Op!=='status'){
+     const rows=d.querySelector('[data-workers]')
+     rows.replaceChildren()
+     for(const [i,address] of [x.Config.Address,...(x.Workers||[])].entries()){
+      const row=document.createElement('p'),s=x.Capacity?.find(v=>v.Address===address)
+      row.textContent=(i?'Worker '+(i+1):'Primary')+' · '+address
+      if(s)row.append(document.createElement('br'),s.Parallel?s.FreeSlots+' / '+s.Parallel+' free · '+s.Running+' running · '+s.Waiting+' waiting '+s.Reason:s.Reason)
+      if(i){
+       const remove=document.createElement('button')
+       remove.dataset.op='removeWorker';remove.dataset.id=address;remove.textContent='Remove'
+       row.append(' ',remove)
+      }
+      rows.append(row)
+     }
+    }
     d.querySelector('section').hidden=!x.Linked
     const pause=d.querySelector('[data-op=pause],[data-op=resume]')
     pause.dataset.op=x.Paused?'resume':'pause';pause.textContent=x.Paused?'Resume queue':'Pause queue'
@@ -1240,6 +1260,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   d.onclick=async e=>{
    const b=e.target.closest('[data-op]');if(!b)return
    if(b.dataset.op==='convert'&&!await arrConfirm('Convert '+(b.dataset.id==='all'?'all eligible videos':'this video')+'?','The verified MP4 will replace the original. A hidden backup is retained for 24 hours.'))return
+   if(b.dataset.op==='disconnect'&&!await arrConfirm('Disconnect all workers?','The conversion queue will pause.'))return
    if(b.dataset.op==='save'&&auto.checked&&!await arrConfirm('Enable automatic conversion?','New videos will be replaced with verified MP4s. Backups expire after 24 hours.'))return
    b.disabled=true;await send(b.dataset.op,b.dataset.id);b.disabled=false
   }
@@ -1296,4 +1317,23 @@ arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
    }
   }catch(e){status.textContent=e.message;win?.close()}finally{button.disabled=false}
  }
+}
+// Treat a backdrop click like Escape, including any unsaved-edit or busy guards.
+{
+ let pressed
+ function outside(e){
+  const d=e.target
+  if(!(d instanceof HTMLDialogElement)||!d.open)return
+  const r=d.getBoundingClientRect()
+  if(r.right>=document.documentElement.clientWidth-1 && r.left>0 &&
+     (e.clientX<r.left||e.clientY<r.top||e.clientY>=r.bottom))return d
+ }
+ document.addEventListener('pointerdown',e=>{pressed=outside(e)},true)
+ document.addEventListener('click',e=>{
+  const d=pressed
+  pressed=null
+  if(!d||outside(e)!==d)return
+  if(d.requestClose)d.requestClose()
+  else if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close()
+ },true)
 }
