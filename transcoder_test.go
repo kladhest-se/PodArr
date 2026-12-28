@@ -183,7 +183,7 @@ func TestArrTLS(t *testing.T) {
 			t.Fatal("server queue", state)
 		}
 		for _, pending := range one.arr.Jobs {
-			if pending.State != "Waiting" || pending.Worker != one.arr.Config.Address {
+			if pending.State != "Waiting" || pending.Position < 1 || pending.JobID == "" || pending.Worker != one.arr.Config.Address {
 				t.Fatal("pending", pending)
 			}
 		}
@@ -224,8 +224,12 @@ func TestArrTLS(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(base, "sample.mp4")); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = os.Stat(filepath.Join(base, ".arr-test.bak")); e != nil {
-		t.Fatal(e)
+	job.Backup = ".arr-test.bak"
+	if !job.cleanupOriginal() {
+		t.Fatal("original cleanup failed")
+	}
+	if _, e = os.Stat(filepath.Join(base, ".arr-test.bak")); !os.IsNotExist(e) {
+		t.Fatal("original retained", e)
 	}
 }
 

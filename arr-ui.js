@@ -1114,13 +1114,13 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  <div class="actions" data-tools><button type="button" data-check>Check capacity</button></div>
  <div data-automatic><h3>Automatic conversion</h3>
  <label><input type="checkbox"> Convert new video downloads automatically</label>
- <p>Compatible files stay unchanged. Verified conversions replace originals with a 24-hour backup. HDR and extra tracks are skipped.</p></div>`
+ <p>Compatible files stay unchanged. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
  const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
  const tools=host.querySelector('[data-tools]')
  tools.append(launch)
  tools.querySelector('[data-check]').onclick=()=>refresh({Op:'capacity'})
  auto.onchange=async()=>{
-  if(auto.checked&&!await arrConfirm('Enable automatic conversion?','Verified MP4s replace new videos. Backups expire after 24 hours.')){auto.checked=false;return}
+  if(auto.checked&&!await arrConfirm('Enable automatic conversion?','Verified MP4s replace new videos. Originals are removed after import.')){auto.checked=false;return}
   auto.disabled=true
   if(!await refresh({Op:'automatic',Config:{Auto:auto.checked}}))auto.checked=!auto.checked
   auto.disabled=false
@@ -1173,7 +1173,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <h3>Storage</h3>
   <label>Media root on this device<input type="text" placeholder="/media"></label>
   <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
-  <label>Shared base directory (optional)<input type="text" placeholder="/shared/brokkrmedia"></label>
+  <label>BrokkrMedia instance directory on this device (optional)<input type="text" placeholder="/shared/brokkrmedia"></label>
   <p data-layout></p>
   <h3>Scheduling</h3>
   <label>Priority (1 runs first)<input type="number" min="1" max="100" required></label>
@@ -1193,7 +1193,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+suffix:''
   function previewStorage(){
    const path=outputPath()
-   d.querySelector('[data-layout]').textContent=!path?'Results return over HTTPS. For shared delivery, enter this device’s path to the worker’s base directory.':path===legacy?'Using your existing output folder. To migrate, replace it with the shared base directory.':'The worker creates working and finished folders. Results arrive in '+path
+   d.querySelector('[data-layout]').textContent=!path?'Results return over HTTPS. For shared delivery, enter this device’s path to the worker’s base directory.':path===legacy?'Using your existing output folder. To migrate, replace it with the shared base directory.':'The worker creates queue, working and finished folders. Results arrive in '+path
   }
   finished.oninput=previewStorage
   previewStorage()
@@ -1283,8 +1283,16 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    for(const j of visible){
     const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
     label.textContent=j.Title
-    detail.textContent=[j.State,j.Worker,j.State==='Encoding'?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
+    detail.textContent=[j.State,j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
     row.append(label,detail)
+    if(['Encoding','Receiving'].includes(j.State)){
+     const bar=document.createElement('progress')
+     bar.max=100
+     bar.value=j.Percent
+     bar.setAttribute('aria-label',j.State+' '+j.Title)
+     bar.style.cssText='max-width:100%;accent-color:var(--accent)'
+     row.append(bar)
+    }
     function action(op,name){const b=document.createElement('button');b.textContent=name;b.dataset.op=op;b.dataset.id=j.ID;row.append(b)}
     if(j.State==='Eligible')action('convert','Convert')
     if(['Failed','Cancelled'].includes(j.State))action('retry','Retry')
@@ -1304,12 +1312,12 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     const pause=d.querySelector('[data-op=pause],[data-op=resume]')
     pause.dataset.op=x.Paused?'resume':'pause';pause.textContent=x.Paused?'Resume queue':'Pause queue'
     jobs=x.Jobs||[];paint()
-    if(x.Linked&&!x.Paused&&jobs.some(j=>['Queued','Waiting','Checking','Encoding','Receiving'].includes(j.State)))timer=setTimeout(()=>send('status'),3000)
+    if(x.Linked&&!x.Paused&&jobs.some(j=>['Queued','Waiting','Checking','Encoding','Receiving'].includes(j.State)))timer=setTimeout(()=>send('status'),1000)
    }catch(e){note.textContent=e.message}
   }
   d.onclick=async e=>{
    const b=e.target.closest('[data-op]');if(!b)return
-   if(b.dataset.op==='convert'&&!await arrConfirm('Convert '+(b.dataset.id==='all'?'all eligible videos':'this video')+'?','The verified MP4 will replace the original. A hidden backup is retained for 24 hours.'))return
+   if(b.dataset.op==='convert'&&!await arrConfirm('Convert '+(b.dataset.id==='all'?'all eligible videos':'this video')+'?','The verified MP4 will replace the original. The original is removed after import.'))return
    b.disabled=true;await send(b.dataset.op,b.dataset.id);b.disabled=false
   }
   d.showModal();send('status')

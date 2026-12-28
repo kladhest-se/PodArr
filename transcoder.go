@@ -29,8 +29,10 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
-	Worker  string
-	retryAt time.Time
+	JobID    string
+	Position int
+	Worker   string
+	retryAt  time.Time
 	arrItem
 	ID, Op, State, Detail string
 	Percent               int
@@ -63,7 +65,23 @@ type arrQueue struct {
 	Pool   []arrConfig
 	active map[string]context.CancelFunc
 }
+
+func (j *arrJob) cleanupOriginal() bool {
+	if root, e := os.OpenRoot(j.Base); e == nil {
+		st, e := root.Lstat(j.Backup)
+		if e == nil && st.Mode().IsRegular() && st.ModTime().UnixNano() == j.Modified && st.Size() == j.Size && filepath.Base(j.Backup) == ".arr-"+j.ID+".bak" && root.Remove(j.Backup) == nil {
+			j.Backup = ""
+			j.Expires = 0
+			j.Detail = strings.TrimSuffix(j.Detail, " · Original cleanup pending")
+		}
+		root.Close()
+	}
+	return j.Backup == ""
+}
+
 type arrResponse struct {
+	JobID                 string
+	Position              int
 	File                  string
 	State, Detail, Digest string
 	Size                  int64
@@ -182,7 +200,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		defer finished.Close()
 		source = finished
 	}
-	progress(arrResponse{State: "Receiving", Percent: 99})
+	progress(arrResponse{State: "Receiving", JobID: x.JobID, Detail: "Receiving MP4"})
 	root, e := os.OpenRoot(j.Base)
 	if e != nil {
 		return fail("Storage unavailable")
@@ -194,7 +212,16 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		return fail("Cannot stage output")
 	}
 	h := sha256.New()
-	_, e = io.CopyN(io.MultiWriter(f, h), source, x.Size)
+	writer := io.MultiWriter(f, h)
+	for received := int64(0); received < x.Size; {
+		var n int64
+		n, e = io.CopyN(writer, source, min(int64(4<<20), x.Size-received))
+		if e != nil {
+			break
+		}
+		received += n
+		progress(arrResponse{State: "Receiving", JobID: x.JobID, Percent: min(99, int(100*received/x.Size)), Detail: "Receiving MP4"})
+	}
 	if e == nil {
 		e = f.Sync()
 	}
@@ -597,13 +624,8 @@ func (a *App) dispatch(async bool) bool {
 	for i := range q.Jobs {
 		j := &q.Jobs[i]
 		if j.Backup != "" && j.Expires > 0 && time.Now().Unix() >= j.Expires {
-			if root, e := os.OpenRoot(j.Base); e == nil {
-				st, e := root.Lstat(j.Backup)
-				if e == nil && st.Mode().IsRegular() && st.ModTime().UnixNano() == j.Modified && st.Size() == j.Size && filepath.Base(j.Backup) == ".arr-"+j.ID+".bak" && root.Remove(j.Backup) == nil {
-					j.Backup = ""
-					q.save()
-				}
-				root.Close()
+			if j.cleanupOriginal() {
+				q.save()
 			}
 		}
 	}
@@ -657,6 +679,10 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 				j.State = x.State
 				j.Worker = job.Worker
 				j.Percent = x.Percent
+				j.Position = x.Position
+				if x.JobID != "" {
+					j.JobID = x.JobID
+				}
 				if x.Detail != "" {
 					j.Detail = x.Detail
 				}
@@ -729,7 +755,10 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}
 		if x.State == "Complete" && tmp != "" && e == nil {
 			j.Backup = filepath.Join(filepath.Dir(job.Path), ".arr-"+job.ID+".bak")
-			j.Expires = time.Now().Add(24 * time.Hour).Unix()
+			j.Expires = time.Now().Unix()
+			if !j.cleanupOriginal() {
+				x.Detail += " · Original cleanup pending"
+			}
 		} else if j.State == "Cancelled" {
 			break
 		} else if q.Paused || ctx.Err() == context.Canceled {
@@ -746,6 +775,10 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}
 		j.Detail = x.Detail
 		j.Percent = x.Percent
+		j.Position = x.Position
+		if x.JobID != "" {
+			j.JobID = x.JobID
+		}
 		break
 	}
 	delete(q.active, job.ID)
