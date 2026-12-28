@@ -236,6 +236,69 @@ func TestArrTLS(t *testing.T) {
 			t.Fatal("v2 scan", job)
 		}
 	}
+
+	if os.Getenv("PROFILE_TEST") != "" {
+		app, _ := reliabilityFixture(t)
+
+		app.arr.dir = t.TempDir()
+		app.arr.Config = cfg
+		app.arr.Config.Auto = true
+		if err := os.Mkdir(filepath.Join(base, "Show"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		input := f
+		for _, target := range []string{"Show/test.mkv", "Show/compatible.mp4", "Show/recovery.mp4"} {
+			stage := app.arr.stagePath(target)
+			if stage == "" {
+				t.Fatal("missing stage")
+			}
+			if err := os.Link(input, filepath.Join(base, stage)); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(filepath.Join(base, stage))
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.channels = []Channel{{ID: "c", Base: base, Folder: "Show", Kind: "Video", Episodes: []Episode{{ID: "ep", Status: "Processing", File: target, Managed: info.ModTime().UnixNano()}}}}
+
+			app.arr.enqueueDownload(arrItem{"c", "ep", "title", base, stage, info.Size(), info.ModTime().UnixNano()}, target)
+			j := &app.arr.Jobs[len(app.arr.Jobs)-1]
+			if target == "Show/recovery.mp4" {
+				j.State = "Cancelled"
+				w := httptest.NewRecorder()
+				app.arrAction(w, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "original", ID: j.ID})
+				if w.Code != 200 {
+					t.Fatal(w.Body.String())
+				}
+			} else {
+				app.arrStep()
+			}
+			if target == "Show/test.mkv" {
+				if j.Op != "convert" || j.State != "Queued" {
+					t.Fatal("auto", j)
+				}
+				if _, err := os.Stat(filepath.Join(base, target)); !os.IsNotExist(err) {
+					t.Fatal("early publish")
+				}
+				app.arrStep()
+				input = filepath.Join(base, "Show/test.mp4")
+			} else {
+				if j.Op != "scan" {
+					t.Fatal("unnecessary encoding")
+				}
+				input = filepath.Join(base, target)
+			}
+			if j.State != "Complete" {
+				t.Fatal("import", j)
+			}
+			if _, err := os.Stat(input); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(base, stage)); !os.IsNotExist(err) {
+				t.Fatal("stage retained")
+			}
+		}
+	}
 	job.Op = "convert"
 	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})
 	if e != nil || x.State != "Ready" {

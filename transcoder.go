@@ -30,6 +30,7 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
+	Target      string `json:",omitempty"`
 	Output      *outputSpec
 	AutoConvert bool
 	Profile     conversionProfile
@@ -303,7 +304,7 @@ func (a *App) startArr(dir string) {
 		for i := range q.Jobs {
 			j := &q.Jobs[i]
 			switch j.State {
-			case "Encoding", "Receiving", "Checking":
+			case "Encoding", "Receiving", "Checking", "Importing":
 				j.State = "Queued"
 			}
 		}
@@ -371,6 +372,36 @@ func arrVideo(path string) bool {
 	}
 	return false
 }
+
+// Keep new videos out of the visible library until the profile decision and import.
+func (q *arrQueue) stagePath(target string) string {
+	q.Lock()
+	defer q.Unlock()
+	if !q.Config.Auto || q.Config.Pair == "" || !arrVideo(target) {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(target), ".arr-incoming-"+rand.Text()+filepath.Ext(target))
+}
+
+func (q *arrQueue) enqueueDownload(item arrItem, target string) {
+	q.Lock()
+	defer q.Unlock()
+	j := arrJob{ID: rand.Text(), arrItem: item, Target: target}
+	j.inspect(q.Profile, true)
+	q.Jobs = append(q.Jobs, j)
+	if q.save() != nil {
+		q.Paused = true
+		q.Jobs[len(q.Jobs)-1].Detail = "Cannot save queue · staged file retained"
+	}
+}
+
+func (j arrJob) libraryPath() string {
+	if j.Target != "" {
+		return j.Target
+	}
+	return j.Path
+}
+
 func (a *App) arrNew(channel, episode string) {
 	q := &a.arr
 	q.Lock()
@@ -430,6 +461,61 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		q.origin = address
 		q.deadline = time.Now().Add(5 * time.Minute)
 		json.NewEncoder(w).Encode(map[string]string{"Digest": fmt.Sprintf("%x", sha256.Sum256([]byte(q.pending))), "ID": arrName})
+		return
+	case "original":
+		var job arrJob
+		for i := range q.Jobs {
+			j := &q.Jobs[i]
+			if j.ID == c.ID && j.Target != "" && (j.State == "Failed" || j.State == "Cancelled") && q.active[j.ID] == nil {
+				job = *j
+				j.State = "Importing"
+				break
+			}
+		}
+		if job.ID == "" {
+			fail("Wait for the remote job to stop before importing")
+			return
+		}
+		q.Unlock()
+		err := a.arrInstall(job, job.Path, arrResponse{Size: job.Size})
+		q.Lock()
+		for i := range q.Jobs {
+			j := &q.Jobs[i]
+			if j.ID != job.ID {
+				continue
+			}
+			if err != nil {
+				j.State = "Failed"
+				j.Detail = err.Error()
+				break
+			}
+			j.State = "Complete"
+			j.Detail = "Imported original"
+			j.Percent = 100
+			j.Backup = filepath.Join(filepath.Dir(job.Path), ".arr-"+job.ID+".bak")
+			j.Expires = time.Now().Unix()
+			j.cleanupOriginal()
+			break
+		}
+	case "activity":
+		type server struct{ Address, Name string }
+		var servers []server
+		for _, cfg := range append([]arrConfig{q.Config}, q.Pool...) {
+			servers = append(servers, server{cfg.Address, cfg.Name})
+		}
+		var jobs []arrJob
+		for _, j := range q.Jobs {
+			switch j.State {
+			case "Complete", "Eligible", "Skipped":
+				continue
+			case "Failed", "Cancelled":
+				if j.Target == "" {
+					continue
+				}
+			}
+			jobs = append(jobs, j)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"Linked": q.Config.Pair != "", "Servers": servers, "Jobs": jobs, "Paused": q.Paused})
 		return
 	case "linked":
 		json.NewEncoder(w).Encode(map[string]bool{"Linked": q.Config.Pair != ""})
@@ -628,6 +714,9 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 					}
 				}
 			case "cancel":
+				if j.State == "Importing" || j.State == "Complete" {
+					continue
+				}
 				if j.State == "Queued" || j.State == "Waiting" || q.active[j.ID] != nil {
 					j.State = "Cancelled"
 					if q.active[j.ID] != nil {
@@ -635,7 +724,12 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 					}
 				}
 			case "retry":
-				if j.State == "Failed" || j.State == "Cancelled" {
+				if (j.State == "Failed" || j.State == "Cancelled") && q.active[j.ID] == nil {
+					j.JobID = ""
+					j.Worker = ""
+					j.Percent = 0
+					j.Position = 0
+					j.retryAt = time.Time{}
 					j.State = "Queued"
 					j.Detail = ""
 				}
@@ -795,17 +889,36 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}()
 	}
 	q.Lock()
-	if ctx.Err() == nil && e == nil && tmp != "" {
-		q.Unlock()
-		if job.Profile.Preset != "" && !job.Profile.AllowLarger && x.Size > job.Size {
+	var decision *outputSpec
+	if e == nil && x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
+		decision, x.Detail = job.Profile.decide(*x.Media, job.libraryPath())
+		x.State = "Eligible"
+		if decision == nil {
 			x.State = "Skipped"
-			x.Detail = "Output larger than source · original retained"
+		}
+	}
+	if tmp != "" && job.Profile.Preset != "" && !job.Profile.AllowLarger && x.Size > job.Size {
+		x.State = "Skipped"
+		x.Detail = "Output larger than source · original retained"
+	}
+	original := job.Target != "" && x.State == "Skipped"
+	if ctx.Err() == nil && e == nil && (original || tmp != "" && x.State != "Skipped") {
+		for i := range q.Jobs {
+			if q.Jobs[i].ID == job.ID {
+				q.Jobs[i].State = "Importing"
+			}
+		}
+		q.Unlock()
+		if original {
+			input := x
+			input.Size = job.Size
+			e = a.arrInstall(job, job.Path, input)
 		} else {
 			e = a.arrInstall(job, tmp, x)
 		}
 		q.Lock()
 		if e == nil {
-			if cfg.Finished != "" && x.File != "" {
+			if tmp != "" && cfg.Finished != "" && x.File != "" {
 				if folder, err := os.OpenRoot(cfg.Finished); err == nil {
 					if folder.Remove(x.File) != nil {
 						x.Detail += " · Finished copy retained"
@@ -813,7 +926,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 					folder.Close()
 				}
 			}
-			if x.State != "Skipped" {
+			if x.State != "Skipped" || original {
 				x.State = "Complete"
 				x.Percent = 100
 			}
@@ -824,7 +937,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		if j.ID != job.ID {
 			continue
 		}
-		if x.State == "Complete" && tmp != "" && e == nil {
+		if x.State == "Complete" && (tmp != "" || original) && e == nil {
 			j.Backup = filepath.Join(filepath.Dir(job.Path), ".arr-"+job.ID+".bak")
 			j.Expires = time.Now().Unix()
 			if !j.cleanupOriginal() {
@@ -835,17 +948,20 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		} else if q.Paused || ctx.Err() == context.Canceled {
 			x.State = "Queued"
 			x.Detail = "Paused"
+		} else if ctx.Err() != nil {
+			x.State = "Failed"
+			x.Detail = ctx.Err().Error()
 		} else if e != nil {
 			x.State = "Failed"
 			x.Detail = e.Error()
 		}
-		if x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
-			j.Output, x.Detail = job.Profile.decide(*x.Media, job.Path)
-			x.State = "Eligible"
-			if j.Output == nil {
-				x.State = "Skipped"
-			} else if job.AutoConvert {
+		if x.State == "Eligible" && decision != nil {
+			j.Output = decision
+			if job.AutoConvert {
 				j.Op = "convert"
+				job.Worker = ""
+				x.Position = 0
+				x.Percent = 0
 				x.State = "Queued"
 				j.JobID = ""
 				x.JobID = ""
@@ -890,9 +1006,9 @@ func arrSwap(j arrJob, tmp string, x arrResponse, commit func(string, os.FileInf
 	if e = root.Chmod(tmp, st.Mode().Perm()&0666); e != nil {
 		return e
 	}
-	target := strings.TrimSuffix(j.Path, filepath.Ext(j.Path)) + ".mp4"
-	if strings.EqualFold(filepath.Ext(j.Path), ".mp4") {
-		target = j.Path
+	target := strings.TrimSuffix(j.libraryPath(), filepath.Ext(j.libraryPath())) + ".mp4"
+	if tmp == j.Path || strings.EqualFold(filepath.Ext(j.libraryPath()), ".mp4") {
+		target = j.libraryPath()
 	}
 	backup := filepath.Join(filepath.Dir(j.Path), ".arr-"+j.ID+".bak")
 	if e = root.Link(j.Path, backup); e != nil {
@@ -959,11 +1075,12 @@ func (a *App) arrInstall(j arrJob, tmp string, x arrResponse) error {
 		base = a.media.Name()
 	}
 	v := c.episode(j.Episode)
-	if v == nil || base != j.Base || v.File != j.Path || v.Managed != j.Modified || v.Status != "Downloaded" {
+	if v == nil || base != j.Base || v.File != j.libraryPath() || v.Managed != j.Modified || (j.Target == "" && v.Status != "Downloaded" || j.Target != "" && v.Status != "Processing") {
 		return errors.New("Library item changed")
 	}
 	return arrSwap(j, tmp, x, func(path string, st os.FileInfo) error {
 		old := *v
+		v.Status = "Downloaded"
 		v.File = path
 		v.Size = st.Size()
 		v.Received = v.Size
@@ -971,6 +1088,16 @@ func (a *App) arrInstall(j arrJob, tmp string, x arrResponse) error {
 		if err := a.save(); err != nil {
 			*v = old
 			return err
+		}
+		a.syncWorker.dirty.Store(true)
+		if j.Target != "" && a.prefs.Sidecars {
+			if r, err := a.channelRoot(c.Base); err == nil {
+				sidecar(r, c, v)
+				r.Close()
+			}
+		}
+		if j.Target != "" && a.prune(c) {
+			a.save()
 		}
 		go a.notifyMedia(c.Title+" · "+v.Title, "Downloaded", c.Kind)
 		return nil

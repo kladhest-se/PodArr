@@ -104,7 +104,7 @@ func (a *App) scan(c *Channel) error {
 				v.File = candidate
 			}
 		}
-		if v.File == "" || v.Status == "Downloading" {
+		if v.File == "" || v.Status == "Processing" || v.Status == "Downloading" {
 			continue
 		}
 		info, e := root.Stat(v.File)
@@ -505,6 +505,15 @@ func (a *App) worker(kind string) {
 }
 func (a *App) transfer(id string, v Episode) {
 	started := time.Now()
+	a.Lock()
+	show := a.find(id)
+	target := v.File
+	if show != nil && show.Kind == "Video" {
+		if stage := a.arr.stagePath(target); stage != "" {
+			v.File = stage
+		}
+	}
+	a.Unlock()
 	err := a.download(id, v)
 	a.finishTransfer(id, v, started, err)
 }
@@ -544,12 +553,17 @@ func (a *App) finishTransfer(id string, v Episode, started time.Time, err error)
 		ep.Stop = false
 		ep.Hold = false
 		ep.ResumePending = false
+		source := ep.File
+		if strings.HasPrefix(filepath.Base(v.File), ".arr-incoming-") && v.File != ep.File {
+			source = v.File
+			ep.Status = "Processing"
+		}
 		if r, e := a.channelRoot(a.find(id).Base); e == nil {
-			a.applyMediaMode(a.prefs, r, ep.File)
-			if a.prefs.Sidecars {
+			a.applyMediaMode(a.prefs, r, source)
+			if a.prefs.Sidecars && ep.Status == "Downloaded" {
 				sidecar(r, a.find(id), ep)
 			}
-			f, e := r.Lstat(ep.File)
+			f, e := r.Lstat(source)
 			r.Close()
 			if e == nil {
 				ep.DownloadSeconds = max(int64(1), int64(time.Since(started).Seconds()))
@@ -558,9 +572,15 @@ func (a *App) finishTransfer(id string, v Episode, started time.Time, err error)
 				ep.Received = f.Size()
 			}
 		}
-		a.prune(a.find(id))
-		if a.find(id).Kind == "Video" {
-			go a.arrNew(id, v.ID)
+		if ep.Status == "Processing" {
+			c := a.find(id)
+			base := c.Base
+			if base == "" {
+				base = a.media.Name()
+			}
+			a.arr.enqueueDownload(arrItem{c.ID, ep.ID, c.Title + " · " + ep.Title, base, v.File, ep.Size, ep.Managed}, ep.File)
+		} else {
+			a.prune(a.find(id))
 		}
 	}
 	message := ep.Status + " " + ep.Error
@@ -1171,7 +1191,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	case "remove":
 
 		for _, v := range c.Episodes {
-			if v.Status == "Downloading" {
+			if v.Status == "Processing" || v.Status == "Downloading" {
 				fail("wait for the active download to finish")
 				return
 			}
@@ -1219,7 +1239,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 				v.Status = "Available"
 				v.Skipped = true
 			}
-		} else if v.Status != "Downloaded" && v.Status != "Downloading" && v.Status != "Queued" {
+		} else if v.Status != "Processing" && v.Status != "Downloaded" && v.Status != "Downloading" && v.Status != "Queued" {
 			if q.Quality != 0 {
 				valid := c.Kind == "Audio" && (q.Quality == 96 || q.Quality == 128 || q.Quality == 192 || q.Quality == 256) || c.Kind == "Video" && v.Provider != "" && (q.Quality == 360 || q.Quality == 480 || q.Quality == 720 || q.Quality == 1080)
 				if !valid {

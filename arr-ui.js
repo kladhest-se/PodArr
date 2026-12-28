@@ -1106,7 +1106,85 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  launch.type='button';launch.dataset.conversions='';launch.textContent='Conversion queue'
  launch.onclick=openQueue
  if(queue){
-  try{if((await request({Op:'linked'})).Linked&&host.isConnected)host.prepend(launch)}catch{}
+  const body=host.closest('.body')||host
+  const tools=host.querySelector('.hubQueue')||host
+  const empty=body.querySelector('.empty')
+  const panel=document.createElement('section')
+  panel.className='arrActivity'
+  panel.setAttribute('aria-label','Remote activity')
+  panel.hidden=true
+  tools.after(panel)
+  launch.textContent='Scan & manage videos'
+  const note=document.createElement('small')
+  note.setAttribute('role','status')
+  const list=document.createElement('div')
+  panel.append(note,list)
+  let timer,seq=0,last=''
+  function el(tag,text,parent){
+   const node=document.createElement(tag)
+   node.textContent=text
+   parent.append(node)
+   return node
+  }
+  async function poll(Op='activity',ID=''){
+   clearTimeout(timer)
+   const n=++seq
+   try{
+    const x=await request({Op,ID})
+    if(!panel.isConnected||n!==seq)return
+    if(x.Linked&&!launch.isConnected)tools.prepend(launch)
+    if(!x.Linked)launch.remove()
+    const stages={Checking:'Checking compatibility',Queued:'Queued',Waiting:'Waiting',Encoding:'Transcoding',Receiving:'Receiving',Importing:'Importing',Failed:'Failed',Cancelled:'Cancelled'}
+    const jobs=(x.Jobs||[]).filter(j=>stages[j.State]&&(!['Failed','Cancelled'].includes(j.State)||j.Target))
+    panel.hidden=!jobs.length
+    if(empty)empty.hidden=!!jobs.length
+    note.textContent=jobs.length?(x.Paused?'Conversions paused · ':'')+jobs.length+' remote '+(jobs.length===1?'job':'jobs'):''
+    const names=new Map((x.Servers||[]).map(s=>[s.Address,s.Name]))
+    const key=JSON.stringify([jobs,x.Paused,[...names]])
+    if(last!==key){
+     last=key
+     const content=document.createDocumentFragment()
+     for(const j of jobs){
+      const row=el('div','',content),main=el('div','',row)
+      el('strong',j.Title,main)
+      const phase=j.Op==='scan'?'Scan':'Transcode'
+      const state=j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
+      const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
+      const server=names.get(j.Worker)||j.Worker
+      const info=[phase,server,j.JobID?'Job '+j.JobID:'',j.Detail]
+      if(j.Target)info.push('Destination: '+(j.Op==='convert'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target))
+      el('small',info.filter(Boolean).join(' · '),main)
+      if(['Encoding','Receiving'].includes(j.State)){
+       status.append(' '+j.Percent+'%')
+       const bar=el('progress','',main)
+       bar.max=100;bar.value=j.Percent;bar.setAttribute('aria-label',state+' '+j.Title)
+      }
+      const controls=el('div','',row)
+      function action(op,title){
+       const b=el('button',title,controls)
+       b.type='button'
+       b.onclick=async()=>{
+        if(op==='original'&&!await arrConfirm('Import original?','Keep the downloaded file without transcoding it.'))return
+        b.disabled=true
+        try{await poll(op,j.ID)}finally{b.disabled=false}
+       }
+      }
+      if(['Failed','Cancelled'].includes(j.State)){
+       action('retry','Retry')
+       if(j.Target)action('original','Import original')
+      }
+      else if(j.State!=='Importing')action('cancel','Cancel')
+     }
+     list.replaceChildren(content)
+    }
+    if(!x.Linked&&!jobs.length)return
+   }catch(e){
+    if(n!==seq||!panel.isConnected)return
+    panel.hidden=false;note.textContent='Remote queue · '+e.message
+   }
+   timer=setTimeout(()=>{if(panel.isConnected)poll()},2000)
+  }
+  await poll()
   return
  }
  host.innerHTML=`<h3>Connections</h3>

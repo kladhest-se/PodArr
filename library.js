@@ -68,7 +68,7 @@ $('search').oninput=()=>{
 }
 function row(c,v){
  const facts=[episodeSource(c,v),v.Season&&v.Episode?'S'+v.Season+' E'+v.Episode:v.Season?'Season '+v.Season:v.Episode?'Episode '+v.Episode:'',v.Date,prefs?.HideDuration?'':v.Duration,(v.Status==='Downloaded'?v.File.split('.').pop():v.Ext).toUpperCase(),v.Status==='Downloading'?'':size(v.Size)].filter(Boolean).join(' · ')
- const action=v.Status==='Downloaded'?'Play':v.Status==='Queued'?'Cancel':v.Status==='Downloading'?'Cancel':v.Status==='Paused'?'':v.Status==='Failed'?'Retry':'Download'
+ const action=v.Status==='Processing'?'':v.Status==='Downloaded'?'Play':v.Status==='Queued'?'Cancel':v.Status==='Downloading'?'Cancel':v.Status==='Paused'?'':v.Status==='Failed'?'Retry':'Download'
  return `<div class="row" draggable="${view==='Queue'&&v.Status==='Queued'}" data-id="${c.ID}"  data-episode="${v.ID}">${desk.rowArt(c,v,art(c,v))}<div class="grow">${selected?'':`<button class="link" data-do="open">${esc(c.Title)}</button>`}<button class="episodeTitle" data-tool="episode">${esc(v.Title)}</button>${v.Position&&v.PlayLength&&!v.Played?`<progress class="listenProgress" aria-label="Playback" max="${v.PlayLength}" value="${v.Position}"></progress>`:''}<small>${desk.tags(facts.split(' · '))} ${v.Played?' · Played':v.Position?' · Resume at '+elapsed(v.Position):''}</small>${v.Description?'<details><summary>Show notes</summary>'+desk.rich(v.Description)+'</details>':''}${view==='Queue'||v.Error?desk.tech(v,c):''}${v.RetryAt&&v.Status==='Queued'?'<small>Retry '+new Date(v.RetryAt*1000).toLocaleTimeString()+'</small>':''}${v.Error?'<small class="danger">'+esc(v.Error)+'</small><small>'+failureHint(v.Error)+'</small>':''}<div class="state ${v.Status}">${transferStatus(v)}</div></div><div class="episodeActions">${v.Status==='Downloaded'?arrUI.more(control('enqueue','Queue next')+control('played',v.Played?'Mark unplayed':'Mark played')):v.Status==='Queued'?control('pause','Pause')+arrUI.more(control('first','Move first')):v.Status==='Downloading'?control('pause','Pause'):v.Status==='Paused'?control('pause','Resume'):''}${action?`<button data-do="${action}">${action}</button>`:''}</div></div>`
 }
 
@@ -123,7 +123,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0061');return
+ updatePanel($('releasePanel'),'podarr','0.1-0062');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()

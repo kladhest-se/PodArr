@@ -515,3 +515,10 @@ dialog.settingsEditor[open] .arrChoices button:enabled::after{content:'›';font
 dialog.arrProfile label{display:block;margin:16px 0 6px}
 dialog.arrProfile select{display:block;width:100%;margin-top:7px;min-height:42px;padding:8px 10px;border:1px solid var(--arr-line);border-radius:7px;background:var(--arr-bg,#101821);color:inherit;font:inherit}
 dialog.arrProfile .actions{position:sticky;bottom:0;background:inherit;padding:12px 0}
+
+.arrActivity{margin:1rem 0;overflow-wrap:anywhere}
+.arrActivity>div>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:1rem;align-items:center;padding:1rem 0;border-bottom:1px solid #384a60}
+.arrActivity>div>div>div:nth-child(2){color:var(--accent);font-weight:600}
+.arrActivity small{display:block;margin:.35rem 0;line-height:1.5}
+.arrActivity progress{width:100%;accent-color:var(--accent)}
+@media(max-width:680px){.arrActivity>div>div{grid-template-columns:1fr auto}.arrActivity>div>div>div:first-child{grid-column:1/-1}}
