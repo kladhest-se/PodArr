@@ -41,10 +41,11 @@ type arrJob struct {
 	Expires               int64
 }
 type arrConfig struct {
-	ClientID string `json:",omitempty"`
-	Name     string
-	Priority int
-	Disabled bool
+	SharedRoot, WorkerID, SourceAliases string
+	ClientID                            string `json:",omitempty"`
+	Name                                string
+	Priority                            int
+	Disabled                            bool
 
 	Finished              string
 	Address, Pair, Prefix string
@@ -102,8 +103,8 @@ func (c arrConfig) clientID() string {
 func (c arrConfig) client() (*http.Client, string, error) {
 	u, e := url.Parse(c.Address)
 	parts := strings.Split(c.Pair, ".")
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || !workerClientID.MatchString(parts[0]) || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
-		return nil, "", errors.New("Check HTTPS URL, media root and client API key")
+	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || !workerClientID.MatchString(parts[0]) || len(parts[2]) < 32 || (c.Prefix != "" && !filepath.IsAbs(c.Prefix)) {
+		return nil, "", errors.New("Check HTTPS URL and client API key")
 	}
 	der, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {
@@ -125,7 +126,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	if e != nil {
 		return fail(e.Error())
 	}
-	rel, _ := filepath.Rel(c.Prefix, filepath.Join(j.Base, j.Path))
+	rel, _ := c.sourcePath(j)
 	share, path, _ := strings.Cut(rel, "/")
 	if j.Op != "test" && (!filepath.IsLocal(rel) || path == "") {
 		return fail("File outside the configured media root")
@@ -458,9 +459,9 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			c.Op = "save"
 		}
 		cfg := c.Config
-		cfg.Name = strings.TrimSpace(cfg.Name)
-		if len(cfg.Name) > 120 || cfg.Priority < 0 || cfg.Priority > 100 {
-			fail("Check worker name and priority (1–100)")
+		cfg.WorkerID, cfg.SourceAliases = "", ""
+		if cfg.Priority < 0 || cfg.Priority > 100 {
+			fail("Check priority (1–100)")
 			return
 		}
 		if c.ID != "" && q.worker(c.ID) == nil {
@@ -488,7 +489,11 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		ctx, cancel := context.WithTimeout(req.Context(), 15*time.Second)
 		defer cancel()
 		q.Unlock()
-		x, _, e := cfg.call(ctx, arrJob{Op: "test"}, nil)
+		e := cfg.discover(ctx)
+		var x arrResponse
+		if e == nil {
+			x, _, e = cfg.call(ctx, arrJob{Op: "test"}, nil)
+		}
 		q.Lock()
 		if e != nil {
 			fail(e.Error())
@@ -502,7 +507,10 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			}
 			return
 		}
-		note = x.Detail
+		note = cfg.Name + " · " + x.Detail
+		if cfg.Finished != "" {
+			note += " · " + cfg.Finished
+		}
 		if c.Op == "save" || c.Op == "addWorker" {
 			if len(q.active) > 0 || q.Config != previous || !slices.Equal(q.Pool, previousPool) || c.Certificate != "" && cfg.Pair != arrName+"."+c.Certificate+"."+q.pending {
 				fail("Worker settings changed or queue active. Pause and retry.")

@@ -1157,14 +1157,12 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   d.setAttribute('aria-label','Remote transcoder connection')
   d.innerHTML=`<div class="spread"><h2>${c.Address?'Edit':'Add'} remote transcoder connection</h2><button aria-label="Close">×</button></div>
   <h3>BrokkrMedia</h3>
-  <label>Name<input maxlength="80" placeholder="Living room server"></label>
   <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
   <label>Client API key<input type="password" autocomplete="new-password" placeholder="Paste the key from BrokkrMedia"></label>
   <p>In BrokkrMedia, open Clients and choose Add client. Copy the API key and save the client. Existing manual pairing codes also work.</p>
   <h3>Storage</h3>
-  <label>Media root on this device<input type="text" placeholder="/media"></label>
-  <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
-  <label>BrokkrMedia instance directory on this device (optional)<input type="text" placeholder="/shared/brokkrmedia"></label>
+  <label>Shared data directory on this device (optional)<input type="text" placeholder="/volume1/media_brokkrmedia"></label>
+  <p>Enter the local share root. Test and save finds the server name and worker UUID automatically. Leave blank for HTTPS delivery.</p>
   <p data-layout></p>
   <h3>Scheduling</h3>
   <label>Priority (1 runs first)<input type="number" min="1" max="100" required></label>
@@ -1173,30 +1171,19 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <div class="actions"><button data-test>Test connection</button><button class="primary" data-save>Test and save</button></div>
   ${c.Address?'<div class="actions"><button data-toggle>'+(c.Disabled?'Enable':'Disable')+' server</button><button class="danger" data-remove>Remove</button></div>':''}`
   document.body.append(d)
-  const [name,addr,pair,prefix,finished,priority]=d.querySelectorAll('input')
-  name.value=c.Name||'';addr.value=c.Address||'';prefix.value=c.Prefix||''
+  const [addr,pair,finished,priority]=d.querySelectorAll('input')
+  addr.value=c.Address||''
   priority.value=c.Priority||50
   if(c.Address)pair.placeholder='Paired · leave blank to keep'
   const note=d.querySelector('[role=status]')
 
-  const savedID=c.ClientID||'podarr'
-  const suffix='/finished/'+savedID
-  const destination=()=>{
-   const id=pair.value.trim().split('.')[0]||savedID
-   return '/finished/'+(/^[a-z][a-z0-9_-]{0,62}$/.test(id)?id:savedID)
-  }
-  let legacy=''
-  const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+destination():''
-  function previewStorage(){
-   const path=outputPath()
-   d.querySelector('[data-layout]').textContent=!path?'Results return over HTTPS. For shared delivery, enter this device’s path to the worker’s base directory.':path===legacy?'Using your existing output folder. To migrate, replace it with the shared base directory.':'The worker creates queue, working and finished folders. Results arrive in '+path
-  }
-  pair.oninput=finished.oninput=previewStorage
-  previewStorage()
-  const path=c.Finished||''
-  legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path
-  finished.value=legacy||path.slice(0,-suffix.length)
-  previewStorage()
+  const suffix='/finished/'+(c.ClientID||'podarr')
+  const previous=c.Finished||''
+  const legacy=previous&&!previous.endsWith(suffix)
+  finished.value=c.SharedRoot||(legacy?previous:previous.slice(0,-suffix.length).replace(/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,''))
+  const detail=d.querySelector('[data-layout]')
+  detail.textContent=legacy?'Existing custom output folder. Enter a share root to switch.':c.WorkerID?c.Name+' · '+c.WorkerID:''
+  pair.oninput=addr.oninput=finished.oninput=()=>{detail.textContent=''}
   d.querySelector('button').onclick=()=>d.close()
   d.onclose=()=>{pair.value='';d.remove()}
   async function send(Op){
@@ -1205,7 +1192,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    d.dataset.busy='1'
    note.textContent='Testing connection…'
    try{
-    const Config={Name:name.value,Address:addr.value,Pair:pair.value.trim(),Prefix:prefix.value.trim(),Finished:outputPath(),Priority:+priority.value,Disabled:!!c.Disabled}
+    const Config={Address:addr.value,Pair:pair.value.trim(),Prefix:c.Prefix||'',SharedRoot:legacy&&finished.value.trim()===previous?'':finished.value.trim(),Finished:legacy&&finished.value.trim()===previous?previous:'', Priority:+priority.value,Disabled:!!c.Disabled}
     const result=await request({Op,ID:c.Address||'',Config})
     if(Op==='test'){note.textContent=result.Note||'Connection successful';return}
     d.close();await refresh()

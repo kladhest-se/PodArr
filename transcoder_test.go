@@ -62,7 +62,7 @@ func TestArrTLS(t *testing.T) {
 	base := filepath.Join(dir, "share")
 	os.Mkdir(base, 0700)
 	workspace := filepath.Join(dir, "workspace")
-	finished := filepath.Join(workspace, "finished", workerID)
+
 	os.Mkdir(workspace, 0700)
 	config, _ := json.Marshal(map[string]any{"BaseDir": workspace, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{workerID: map[string]string{"share": base}}})
 	os.WriteFile(filepath.Join(dir, "config.json"), config, 0600)
@@ -73,7 +73,7 @@ func TestArrTLS(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer func() { c.Process.Kill(); c.Wait() }()
-	cfg := arrConfig{Address: "https://" + addr, Pair: code, Prefix: dir}
+	cfg := arrConfig{Address: "https://" + addr, Pair: code}
 	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()
 	var x arrResponse
@@ -87,6 +87,21 @@ func TestArrTLS(t *testing.T) {
 	if e != nil || x.State != "Connected" {
 		t.Fatal(e, x)
 	}
+	cfg.SharedRoot = workspace
+	if err := cfg.discover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hostname, _ := os.Hostname()
+	uuid, err := os.ReadFile(filepath.Join(dir, "worker-uuid"))
+	finished := filepath.Join(workspace, string(uuid), "finished", workerID)
+	if err != nil || cfg.Name != hostname || cfg.WorkerID != string(uuid) || cfg.Finished != finished {
+		t.Fatal("worker discovery failed", err)
+	}
+	cfg.SharedRoot = filepath.Join(workspace, string(uuid))
+	if err := cfg.discover(ctx); err != nil || cfg.Finished != finished || cfg.SharedRoot != workspace {
+		t.Fatal("UUID path normalization", err)
+	}
+	cfg.SharedRoot, cfg.Finished = "", ""
 	if os.Getenv("POOL_TEST") != "" {
 		status := cfg.capacity(ctx, arrJob{Op: "convert"})
 		if status.Busy || status.FreeSlots != 1 {
@@ -215,7 +230,10 @@ func TestArrTLS(t *testing.T) {
 	}
 	if os.Getenv("SHARED_TEST") != "" {
 		shared := cfg
-		shared.Finished = finished
+		shared.SharedRoot = workspace
+		if err := shared.discover(ctx); err != nil {
+			t.Fatal(err)
+		}
 		if check, _, err := shared.call(ctx, arrJob{Op: "test"}, nil); err != nil || check.State != "Connected" {
 			t.Fatal(check, err)
 		}

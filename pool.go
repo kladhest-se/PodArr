@@ -26,7 +26,7 @@ func (c arrConfig) capacity(ctx context.Context, j arrJob) workerStatus {
 	}
 	params := url.Values{"op": {j.Op}}
 	if j.Path != "" {
-		rel, err := filepath.Rel(c.Prefix, filepath.Join(j.Base, j.Path))
+		rel, err := c.sourcePath(j)
 		alias, _, ok := strings.Cut(rel, "/")
 		if err != nil || !ok || !filepath.IsLocal(rel) {
 			bad.Reason = "Outside media prefix"

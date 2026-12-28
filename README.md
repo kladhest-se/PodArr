@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0057-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0058-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0057-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0058-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -45,11 +45,11 @@ In **Settings → Connections**, choose **Add connection → Plex → Sign in wi
 
 Automatic refresh matches the most specific Plex folder for each podcast type. If mount paths differ, PodArr looks for a unique Audio Podcasts or Video Podcasts library of the right type. Use Test to check both routes. Set individual audio or video overrides if needed. Existing manual selections take precedence.
 
-For optional conversions, open **Clients** in BrokkrMedia and choose **Add client**. Name the client, allow scanning and transcoding, grant access to the relevant media folders and save. Copy the key into **Settings → Remote Transcoding → Add connection** with the HTTPS address and media root, then select **Test and save**.
+For optional conversions, open **Clients** in BrokkrMedia and choose **Add client**. Name the client, allow scanning and transcoding, and save. Copy the key into **Settings → Remote Transcoding → Add connection** with the HTTPS address, then select **Test and save**.
 
 ### Multiple BrokkrMedia workers
 
-Add a connection for each server. Give each a name, HTTPS address, pairing code and media root. Each server needs access to the same source files. Pause the conversion queue before editing an active pool. Open the conversion queue from Activity → Queue.
+Add a connection for each server. Enter its HTTPS address and API key. Each server needs access to the same source files. Pause the conversion queue before editing an active pool. Open the conversion queue from Activity → Queue.
 
 Set parallel jobs on each BrokkrMedia server. With one enabled server the app submits directly to its queue. With multiple servers, the app checks capacity and prioritizes available servers by priority (1 first, 100 last). Equal priorities favor more free slots, then fewer waiting jobs. If all are busy, a reachable server queues the request. The app retries waiting jobs on that server to keep their position. Running jobs stay on the original server. Disabling a server stops new submissions without cancelling running jobs.
 
@@ -69,7 +69,7 @@ In Media Management, use Edit naming separately for audio and video podcasts. En
 
 Open Settings → Connections and select the saved Plex or Jellyfin connection. Plex loads the available libraries from the saved server. Use Refresh libraries to retry. Library scans require permission on the server. Under Playback sync, use Find libraries, select a library and compare files before enabling sync.
 
-In Settings → Remote Transcoding, add a remote transcoder connection. Set Media root to the parent of the mapped library folders. For a file under `/media/tv`, use `/media` and map `tv` on the worker. Leave Shared base directory empty for HTTPS delivery. For shared delivery enter the client path to the worker’s `BaseDir`. The app uses `finished/podarr` within it. Test and save verifies that both devices see the same output directory. Previously configured output folders remain usable.
+In Settings → Remote Transcoding, enter the HTTPS address and client API key. For shared delivery enter the local share root, for example `/volume1/media_brokkrmedia`. Test and save retrieves the server hostname and UUID and verifies `<root>/<worker UUID>/finished/<client ID>`. Leave the path blank for HTTPS delivery. Original files must be mounted on the worker with aliases matching library directory names. Existing explicit media prefixes remain supported.
 
 ## YouTube pacing
 
