@@ -30,6 +30,7 @@ var assets embed.FS
 var page []byte
 
 type App struct {
+	tags                             tagProgress
 	plexSessions                     map[string]plexLogin
 	arr                              arrQueue
 	adds                             addQueue
@@ -303,8 +304,8 @@ func (a *App) next(kind string) (string, Episode) {
 		return "", Episode{}
 	}
 	job := *best
-	if kind == "Audio" && job.Conversion == "" && job.Ext == "mp3" && a.prefs.EmbedArt {
-		job.Conversion = "copy-mp3"
+	if kind == "Audio" && job.Conversion == "" && (job.Ext == "mp3" || job.Ext == "m4a") {
+		job.Conversion = "copy-" + job.Ext
 	}
 	if kind == "Audio" && job.Episode <= 0 && job.Conversion != "" {
 		for i := range show.Episodes {
@@ -447,10 +448,15 @@ func (a *App) download(id string, v Episode) error {
 			cover = a.artwork(artCtx, id, covers)
 			stop()
 		}
-		if v.Conversion == "copy-mp3" && len(cover) == 0 {
+		err := encodeAudio(ctx, root, tmp, v.Conversion, v, title, author, opts.ReserveMB, opts.Bitrate, cover)
+		if err != nil && len(cover) > 0 && ctx.Err() == nil {
+			err = encodeAudio(ctx, root, tmp, v.Conversion, v, title, author, opts.ReserveMB, opts.Bitrate, nil)
+		}
+		if err != nil && strings.HasPrefix(v.Conversion, "copy-") && ctx.Err() == nil {
+			log.Printf("Keeping original audio after tagging failed: %v", err)
 			return root.Link(tmp, v.File)
 		}
-		return encodeAudio(ctx, root, tmp, v.Conversion, v, title, author, opts.ReserveMB, opts.Bitrate, cover)
+		return err
 	}
 	return root.Link(tmp, v.File)
 }
@@ -653,6 +659,9 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	out := json.NewEncoder(w)
 	switch q.Action {
+	case "audioTags", "repairAudioTags":
+		out.Encode(a.tagStatus(q.Action == "repairAudioTags"))
+		return
 	case "transcoder":
 		if !a.access.enabled() || a.access.open.Load() {
 			http.Error(w, "Enable sign-in to manage conversions", 403)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"io"
 	"net/http"
@@ -70,6 +71,24 @@ func TestBothMediaTransfersAndReopen(t *testing.T) {
 		b.scan(b.find(id))
 		w := httptest.NewRecorder()
 		b.serve(w, httptest.NewRequest("GET", "/play?id="+id+"&episode="+v.ID, nil))
+		if kind == "Audio" {
+			// The container gains podcast tags, but playback must preserve every audio packet.
+			ctx := context.Background()
+			if err := os.WriteFile(filepath.Join(dir, "played.mp3"), w.Body.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if hash := packetHash(ctx, root, filepath.Base(path)); hash == "" || hash != packetHash(ctx, root, "played.mp3") {
+				t.Fatal("audio packets changed")
+			}
+			if ok, err := tagCheck(ctx, root, "played.mp3", tagItem{title: c.Title, episode: v}); err != nil || !ok {
+				t.Fatal("missing podcast tags", err)
+			}
+			episode := b.find(id).episode(v.ID)
+			data, e = os.ReadFile(filepath.Join(dir, episode.File))
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
 		if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data) {
 			t.Fatal(kind, "playback mismatch", w.Code)
 		}

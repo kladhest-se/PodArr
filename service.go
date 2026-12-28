@@ -217,6 +217,8 @@ func encodeAudio(ctx context.Context, r *os.Root, src, format string, v Episode,
 	defer r.Remove(dst)
 	codec, mux := "aac", "ipod"
 	switch format {
+	case "copy-m4a":
+		codec = "copy"
 	case "copy-mp3":
 		codec, mux = "copy", "mp3"
 	case "mp3":
@@ -232,14 +234,18 @@ func encodeAudio(ctx context.Context, r *os.Root, src, format string, v Episode,
 	if len(cover) > 0 && format != "aac" {
 		args = append(args, "-protocol_whitelist", "pipe", "-i", "pipe:3")
 	}
-	album := title
-	if date, err := time.Parse("2006-01-02", v.Date); err == nil {
-		album += " - " + date.Format("2006")
+	album := audioAlbum(title, v.Date)
+	if codec == "copy" && len(cover) == 0 {
+		args = append(args, "-map", "0:v?", "-c:v", "copy")
 	}
 	if author != "" {
 		args = append(args, "-metadata", "composer="+author)
 	}
-	args = append(args, "-map", "0:a:0", "-c:a", codec)
+	audio := "0:a:0"
+	if codec == "copy" {
+		audio = "0:a"
+	}
+	args = append(args, "-map", audio, "-c:a", codec)
 	if codec != "copy" {
 		args = append(args, "-b:a", strconv.Itoa(bitrate)+"k")
 	}

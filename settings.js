@@ -111,7 +111,8 @@ function settingsContent(){
  group('Video podcasts',field('Height','Maximum resolution','YouTube and Vimeo prefer H.264 and AAC in MP4 for Plex and Apple TV. RSS downloads keep the original file.',arrUI.resolutions()))
  case 'Sources':return group('Discovery defaults',field('Country','Apple Podcasts region','Used for searches and charts.',options('country'))+field('Language','Feed language','Prefer matching directory results and keep shows with unknown language.',options('language')))+group('All directories', '<p class="muted">Choose which services receive searches from All directories. Direct searches and pasted links remain available.</p>'+[['NoApple','Apple Podcasts'],['NoSR','Sveriges Radio'],['NoGPodder','gPodder'],['NoIndex','Podcast Index']].map(([key,title])=>field(key,'Exclude '+title,key==='NoIndex'?'Requires configured API credentials.':'')).join(''))
  case 'Automation':return group('Database',field('DailyBackup','Daily backup','Save one database snapshot per day while running. ')+field('BackupKeep','Daily backups to keep','0 keeps all. Only scheduled snapshots are rotated.'))+group('Automatic cleanup', '<p>These settings delete managed downloads across both libraries. Zero disables a limit. The newest files take priority.</p>'+field('ExpireDays','Days since download','Remove downloads older than this many days.')+field('ShowLimitMB','MiB per podcast','Files larger than the limit can be removed immediately.')+field('RemovePlayed','Remove played episodes','Includes episodes marked played manually.')+field('PlayedDays','Days to keep after playback','Requires Remove played episodes. Zero allows immediate cleanup. Other limits still apply.'))+group('Connections','<p>Configure Plex, Jellyfin, Discord, Telegram, ntfy and webhooks in connect.json in the data folder. For Plex, set Plex to the server URL, PlexSection to the library number as a string and PlexToken to the server token. For separate libraries use PlexAudioSection and PlexVideoSection with the base URL. A full refresh URL targets one section. Credentials stay on the server. Check History for failures.</p>')
- case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Embed show art and Plex tags in new original MP3 downloads without re-encoding audio. Also embeds art in converted MP3 and M4A episodes.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))
+ case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Add show artwork to MP3 and M4A episodes. PodArr writes text tags independently of this setting.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))+
+ group('Audio metadata','<p>Repair artist, album artist, album and episode titles in managed MP3 and M4A downloads. PodArr uses the show name as artist and groups albums by year. The audio is copied without re-encoding.</p><button type="button" id="repairAudio">Repair audio tags</button><p role="status" id="tagReport"></p>')
  case 'General':return group('Server',field('Name','Instance name','Shown in the header and browser tab.')+field('Minutes','Refresh interval','Minutes between automatic feed checks, from 5 to 1440.'))
  case 'Media Servers':return '<div class="connectionState" id="linkState"></div><button data-pref-page="Connections">Manage connections</button><div id="mediaServers"></div>'
  case 'Connections':return group('Media servers',`<p>Point your media server at the folders in Media Management. After a successful download, PodArr asks it to refresh the library.</p>
@@ -138,6 +139,24 @@ function settingsPage(){
  for(const b of $('controls').querySelectorAll('[data-server]'))b.onclick=()=>editServer(b.dataset.server).catch(err=>notify(err.message,'error'))
  if(section==='Connections')arrUI.conversions($('controls'),true)
  const settingsHost=$('controls')
+ const repair=$('repairAudio'),report=$('tagReport')
+ if(repair){
+  async function tags(start=false){
+   if(!repair.isConnected)return
+   repair.disabled=true
+   try{
+    const x=await api(start?'repairAudioTags':'audioTags')
+    report.textContent=x.Running||x.Total||start?
+     [x.Running?'Checking files':'Finished',x.Checked+' / '+x.Total+' checked',x.Updated+' updated',x.Skipped+' already tagged',x.Failed+' failed',x.LastError,!x.Running&&x.Updated?'Scan your Plex audio library and refresh its metadata.':''].filter(Boolean).join(' · '):''
+    if(x.Running)setTimeout(()=>tags(),2000)
+    else repair.disabled=false
+   }catch(e){repair.disabled=false;report.textContent=e.message}
+  }
+  repair.onclick=async()=>{
+   if(await arrConfirm('Repair audio tags?','This rewrites tags on managed MP3 and M4A files across all podcasts, including custom tags that differ from PodArr. Back up your files first.'))tags(true)
+  }
+  tags()
+ }
  const advanced=$('toggleAdvanced')
  function toggleAdvanced(on){
   advanced.textContent=(on?'Hide':'Show')+' advanced'

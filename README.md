@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0040-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0041-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0040-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0041-broadwellnk.spk.sha256)
 ```
 
 Back up your configuration and database, then select the SPK in **DSM → Package Center → Manual Install**. For upgrades, increment the build number in `synology/INFO` and keep the filename in `build-spk.sh` in sync. Renaming the file alone does not change the package version.
@@ -48,3 +48,9 @@ For optional conversions, open the app over HTTPS and choose **BrokkrMedia → C
 Pair the primary server under **BrokkrMedia connection**. To add another computer, pause conversions, enter its HTTPS address, connect or paste its own pairing code, verify its folder settings and select **Add as extra worker**. **Test and save** edits the primary connection. Use **Check capacity** to see available slots. Resume the queue after setup.
 
 All workers in a pool need the capacity API and access to the same source files. Each can use a separate media prefix, certificate, credential and optional finished folder. A single connection still works with older workers. With two to eight workers, the client can dispatch up to one concurrent request per configured worker in total. It prefers the server with the most free slots and waits locally when none is available. Active streams stay on their original server. Check a failed transfer before retrying.
+
+## Repair podcast tags for Plex
+
+PodArr writes show names to Artist and Album Artist, uses the show name plus publication year for Album when dated, and uses the episode title for Title. Tagging original MP3 and M4A downloads does not require artwork. The audio is copied without re-encoding. If tagging fails on an original download, PodArr keeps the source file.
+
+Back up your media before using **Settings → Metadata → Repair audio tags**. The repair checks all managed MP3 and M4A downloads. It skips matching tags, ignores unmanaged files and reports changed or unavailable files. It can replace custom tags. PodArr checks the new tags and compares audio packet hashes before replacing a file. After completion, scan the audio library in Plex and refresh its metadata.
