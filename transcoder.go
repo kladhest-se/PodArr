@@ -30,10 +30,13 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
-	JobID    string
-	Position int
-	Worker   string
-	retryAt  time.Time
+	Output      *outputSpec
+	AutoConvert bool
+	Profile     conversionProfile
+	JobID       string
+	Position    int
+	Worker      string
+	retryAt     time.Time
 	arrItem
 	ID, Op, State, Detail string
 	Percent               int
@@ -52,11 +55,13 @@ type arrConfig struct {
 	Auto                  bool
 }
 type arrCommand struct {
+	Profile             conversionProfile
 	Certificate, Digest string
 	Op, ID              string
 	Config              arrConfig
 }
 type arrQueue struct {
+	Profile         conversionProfile
 	pending, origin string
 	deadline        time.Time
 	sync.Mutex
@@ -83,6 +88,7 @@ func (j *arrJob) cleanupOriginal() bool {
 }
 
 type arrResponse struct {
+	Media                 *sourceMedia
 	JobID                 string
 	Position              int
 	File                  string
@@ -152,8 +158,19 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 			return fail("Cannot write folder probe")
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"Shared": c.Finished != "", "Probe": probe, "Op": j.Op, "Root": share, "Path": path, "Size": j.Size, "Modified": j.Modified})
-	req, e := http.NewRequestWithContext(ctx, "POST", c.Address+"/v1/job", bytes.NewReader(b))
+	payload := map[string]any{"Shared": c.Finished != "", "Probe": probe, "Op": j.Op, "Root": share, "Path": path, "Size": j.Size, "Modified": j.Modified}
+	endpoint := "/v1/job"
+	if j.Profile.Preset != "" {
+		endpoint = "/v2/job"
+		if j.Op == "convert" {
+			if j.Output == nil {
+				return fail("Scan this file before converting")
+			}
+			payload["Output"] = j.Output
+		}
+	}
+	b, _ := json.Marshal(payload)
+	req, e := http.NewRequestWithContext(ctx, "POST", c.Address+endpoint, bytes.NewReader(b))
 	if e != nil {
 		return fail("Invalid server URL")
 	}
@@ -167,6 +184,9 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		return fail("Worker unreachable or certificate mismatch")
 	}
 	defer r.Body.Close()
+	if endpoint == "/v2/job" && (r.StatusCode == 404 || r.StatusCode == 403 || r.StatusCode == 405) {
+		return fail("Check BrokkrMedia v2 support, client privileges and source mapping")
+	}
 	if r.StatusCode != 200 {
 		return fail(fmt.Sprintf("Worker rejected request (HTTP %d)", r.StatusCode))
 	}
@@ -184,6 +204,9 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 	if probe != "" && x.State == "Connected" && x.File != probe {
 		return fail("Worker does not support shared folders")
+	}
+	if j.Profile.Preset != "" && j.Op == "scan" && x.State == "Inspected" && x.Media == nil {
+		return fail("Worker returned no media metadata")
 	}
 	if x.State != "Ready" {
 		return x, "", nil
@@ -328,12 +351,18 @@ func (q *arrQueue) add(item arrItem, op string) {
 	if !filepath.IsLocal(item.Path) || !arrVideo(item.Path) {
 		return
 	}
-	for _, j := range q.Jobs {
+	for i := range q.Jobs {
+		j := &q.Jobs[i]
 		if j.Base == item.Base && j.Path == item.Path && j.Modified == item.Modified && j.Size == item.Size && j.State != "Cancelled" && j.State != "Failed" {
+			if (j.State == "Eligible" || j.State == "Skipped") && j.Profile != q.Profile.effective() {
+				j.inspect(q.Profile, op == "convert")
+			}
 			return
 		}
 	}
-	q.Jobs = append(q.Jobs, arrJob{arrItem: item, ID: rand.Text(), Op: op, State: "Queued"})
+	job := arrJob{ID: rand.Text(), arrItem: item}
+	job.inspect(q.Profile, op == "convert")
+	q.Jobs = append(q.Jobs, job)
 }
 func arrVideo(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -380,6 +409,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	q.Lock()
 	defer q.Unlock()
 	fail := func(s string) { http.Error(w, s, 400) }
+	previousProfile := q.Profile
 	previous := q.Config
 	previousPool := slices.Clone(q.Pool)
 	var statuses []workerStatus
@@ -414,6 +444,12 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		q.Unlock()
 		statuses = poolStatus(req.Context(), pool, arrJob{Op: "convert"})
 		q.Lock()
+	case "profile":
+		if !c.Profile.valid() {
+			fail("Invalid conversion profile")
+			return
+		}
+		q.Profile = c.Profile.effective()
 	case "automatic":
 		if q.Config.Pair == "" {
 			fail("Connect a worker first")
@@ -583,8 +619,13 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			switch c.Op {
 			case "convert":
 				if j.State == "Eligible" {
-					j.Op = "convert"
-					j.State = "Queued"
+					if j.Output == nil || j.Profile != q.Profile.effective() {
+						j.inspect(q.Profile, true)
+					} else {
+						j.Op = "convert"
+						j.State = "Queued"
+						j.JobID = ""
+					}
 				}
 			case "cancel":
 				if j.State == "Queued" || j.State == "Waiting" || q.active[j.ID] != nil {
@@ -614,6 +655,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	if c.Op != "capacity" && c.Op != "status" && c.Op != "test" && q.save() != nil {
 		q.Paused = true
 		q.Config = previous
+		q.Profile = previousProfile
 		q.Pool = previousPool
 		fail("Cannot save queue")
 		return
@@ -637,7 +679,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	for _, other := range q.Pool {
 		addresses = append(addresses, other.Address)
 	}
-	json.NewEncoder(w).Encode(map[string]any{"Servers": servers, "Workers": addresses, "Capacity": statuses, "Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
+	json.NewEncoder(w).Encode(map[string]any{"Profile": q.Profile.effective(), "Servers": servers, "Workers": addresses, "Capacity": statuses, "Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
 }
 func (a *App) arrStep() { a.dispatch(false) }
 func (a *App) dispatch(async bool) bool {
@@ -755,7 +797,12 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	q.Lock()
 	if ctx.Err() == nil && e == nil && tmp != "" {
 		q.Unlock()
-		e = a.arrInstall(job, tmp, x)
+		if job.Profile.Preset != "" && !job.Profile.AllowLarger && x.Size > job.Size {
+			x.State = "Skipped"
+			x.Detail = "Output larger than source · original retained"
+		} else {
+			e = a.arrInstall(job, tmp, x)
+		}
 		q.Lock()
 		if e == nil {
 			if cfg.Finished != "" && x.File != "" {
@@ -766,8 +813,10 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 					folder.Close()
 				}
 			}
-			x.State = "Complete"
-			x.Percent = 100
+			if x.State != "Skipped" {
+				x.State = "Complete"
+				x.Percent = 100
+			}
 		}
 	}
 	for i := range q.Jobs {
@@ -789,6 +838,18 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		} else if e != nil {
 			x.State = "Failed"
 			x.Detail = e.Error()
+		}
+		if x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
+			j.Output, x.Detail = job.Profile.decide(*x.Media, job.Path)
+			x.State = "Eligible"
+			if j.Output == nil {
+				x.State = "Skipped"
+			} else if job.AutoConvert {
+				j.Op = "convert"
+				x.State = "Queued"
+				j.JobID = ""
+				x.JobID = ""
+			}
 		}
 		j.State = x.State
 		j.Worker = job.Worker

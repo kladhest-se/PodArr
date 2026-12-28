@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0059-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0060-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0059-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0060-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -74,3 +74,9 @@ In Settings → Remote Transcoding, enter the HTTPS address and client API key. 
 ## YouTube pacing
 
 YouTube transfers run one at a time and wait two minutes after each download attempt. Set the delay to 0–3600 seconds in Settings → Downloads → Queue. Zero disables pacing. The timer is local to this process and resets on restart.
+
+## Conversion profiles
+
+Update BrokkrMedia to support /v2/job first. Open Settings → Remote Transcoding → Conversion profiles. Each app keeps its own rules across workers. Apple ecosystem defaults to MP4 with HEVC (hvc1) and AAC-LC. Universal compatibility targets H.264. Storage efficient uses HEVC and rejects larger results. Custom lets you change quality, AAC bitrate, stream copying and larger-file acceptance.
+
+Scan library checks compatibility without replacing files. Scan again after changing profiles to refresh decisions. Each new job keeps the profile it started with. Matching streams can be copied, including remuxing without encoding. The app skips detected HDR, 10/12-bit sources and extra tracks. Test one conversion before bulk conversion. Successful imports replace originals and the Apple preset allows larger output.

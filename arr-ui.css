@@ -511,3 +511,7 @@ dialog.settingsEditor[open] .arrChoices button:enabled::after{content:'›';font
 .arrSharePath{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .arrSharePath label{grid-column:1/-1}
 .arrSharePath input{min-width:0}
+
+dialog.arrProfile label{display:block;margin:16px 0 6px}
+dialog.arrProfile select{display:block;width:100%;margin-top:7px;min-height:42px;padding:8px 10px;border:1px solid var(--arr-line);border-radius:7px;background:var(--arr-bg,#101821);color:inherit;font:inherit}
+dialog.arrProfile .actions{position:sticky;bottom:0;background:inherit;padding:12px 0}

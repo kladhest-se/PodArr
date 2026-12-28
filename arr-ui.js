@@ -1099,6 +1099,7 @@ arrUI.interests=(host,app,options,refresh)=>{
 }
 
 arrUI.conversions=async(host,pod,queue=false)=>{
+ const labels={apple:'Apple ecosystem',universal:'Universal compatibility',compact:'Storage efficient',custom:'Custom'}
  if(!host||host.querySelector('[data-conversions]'))return
  const request=q=>api('transcoder',pod?{Transcoder:q}:q)
  const launch=document.createElement('button')
@@ -1111,11 +1112,19 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  host.innerHTML=`<h3>Connections</h3>
  <div class="arrServers" data-workers><button type="button" class="arrAdd"><strong>＋</strong>Add connection</button></div>
  <p role="status" hidden></p>
+ <h3>Conversion profiles</h3>
+ <div class="arrServers"><button type="button" data-profile><b></b><small></small></button></div>
+ <p>Used for scans and new conversions on all workers. Requires BrokkrMedia API v2.</p>
  <div data-automatic hidden><h3>Automatic conversion</h3>
  <label><input type="checkbox"> Convert new video downloads automatically</label>
- <p>Compatible files stay unchanged. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
+ <p>New downloads follow your conversion profile. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
  const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
  const add=rows.querySelector('.arrAdd')
+ const presets={}
+ for(const [Preset,Video,Quality,Bitrate,AllowLarger] of [['apple','hevc',23,192,true],['universal','h264',20,192,true],['compact','hevc',28,128,false]])presets[Preset]={Preset,Video,Quality,Bitrate,AllowLarger,CopyCompatible:true}
+ let profile=presets.apple
+ const profileButton=host.querySelector('[data-profile]')
+ profileButton.onclick=profileEditor
  let serverCount=0
  add.onclick=()=>editor({},serverCount)
  auto.onchange=async()=>{
@@ -1131,6 +1140,9 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   try{
    const x=await request(q)
    if(n!==version||!host.isConnected)return
+   profile=x.Profile||presets.apple
+   profileButton.querySelector('b').textContent=labels[profile.Preset]
+   profileButton.querySelector('small').textContent='MP4 · '+(profile.Video==='hevc'?'HEVC':'H.264')+' · AAC '+profile.Bitrate+' kbps'
    const servers=x.Servers||[]
    serverCount=servers.length
    rows.replaceChildren(add)
@@ -1151,6 +1163,48 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   }catch(e){note.hidden=false;note.textContent=e.message;return false}
  }
  await refresh()
+ function profileEditor(){
+  const d=document.createElement('dialog')
+  d.className='arrConversions arrProfile'
+  d.setAttribute('aria-label','Conversion profile')
+  d.innerHTML=`<div class="spread"><h2>Conversion profile</h2><button aria-label="Close">×</button></div>
+  <label>Preset<select data-preset><option value="apple">Apple ecosystem</option><option value="universal">Universal compatibility</option><option value="compact">Storage efficient</option><option value="custom">Custom</option></select></label>
+  <p data-summary></p>
+  <h3>MP4 output</h3>
+  <label>Video codec<select data-video><option value="hevc">HEVC (hvc1)</option><option value="h264">H.264 (avc1)</option></select></label>
+  <label>Video quality (16–32)<input data-quality type="number" min="16" max="32" required></label>
+  <p>Lower values favor quality and usually create larger files. Software uses CRF and hardware uses QP.</p>
+  <label>AAC-LC stereo bitrate (kbps)<input data-rate type="number" min="96" max="320" required></label>
+  <label><input type="checkbox" data-copy> Copy compatible streams</label>
+  <p>Keep matching video and AAC-LC mono or stereo audio. Quality and bitrate apply only when encoding.</p>
+  <label><input type="checkbox" data-larger> Allow larger output files</label>
+  <p>When off, the original stays in the library if the new file is larger.</p>
+  <h3>Source protection</h3>
+  <p>Keep resolution and frame rate. Skip HDR, high bit depth, embedded subtitles and extra tracks. Multichannel audio is downmixed to stereo.</p>
+  <p>Applies to new jobs on all connected servers. Scan the library again to refresh previous results.</p>
+  <p role="status"></p><div class="actions"><button data-cancel>Cancel</button><button class="primary" data-apply>Save profile</button></div>`
+  document.body.append(d)
+  const field=k=>d.querySelector('[data-'+k+']')
+  const preset=field('preset'),video=field('video'),quality=field('quality'),rate=field('rate'),copy=field('copy'),larger=field('larger')
+  function display(p){
+   preset.value=p.Preset
+   video.value=p.Video;quality.value=p.Quality;rate.value=p.Bitrate
+   copy.checked=p.CopyCompatible;larger.checked=p.AllowLarger
+   for(const input of [video,quality,rate,copy,larger])input.disabled=p.Preset!=='custom'
+   field('summary').textContent={apple:'Target HEVC for recent iPhone, iPad and Apple TV devices.',universal:'Target H.264 for broader playback support.',compact:'Use stronger compression and keep the original if the output grows.',custom:'Choose the output for this library.'}[p.Preset]
+  }
+  display(profile)
+  preset.onchange=()=>display(preset.value==='custom'?{...profile,Preset:'custom'}:presets[preset.value])
+  d.querySelector('button').onclick=field('cancel').onclick=()=>d.close()
+  d.onclose=()=>d.remove()
+  field('apply').onclick=async()=>{
+   if(!quality.reportValidity()||!rate.reportValidity())return
+   field('apply').disabled=true
+   if(await refresh({Op:'profile',Profile:{Preset:preset.value,Video:video.value,Quality:+quality.value,Bitrate:+rate.value,CopyCompatible:copy.checked,AllowLarger:larger.checked}}))d.close()
+   else{d.querySelector('[role=status]').textContent=note.textContent;field('apply').disabled=false}
+  }
+  d.showModal()
+ }
  function editor(c,count){
   const d=document.createElement('dialog')
   d.className='arrConversions'
@@ -1231,7 +1285,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    for(const j of visible){
     const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
     label.textContent=j.Title
-    detail.textContent=[j.State,j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
+    detail.textContent=[j.State,labels[j.Profile?.Preset],j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
     row.append(label,detail)
     if(['Encoding','Receiving'].includes(j.State)){
      const bar=document.createElement('progress')

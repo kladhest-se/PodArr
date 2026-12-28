@@ -223,6 +223,19 @@ func TestArrTLS(t *testing.T) {
 			t.Fatal("duplicate retry", state)
 		}
 	}
+	if os.Getenv("PROFILE_TEST") != "" {
+		a := new(App)
+		a.arr.dir = t.TempDir()
+		a.arr.Config = cfg
+		a.arr.add(job.arrItem, "scan")
+		a.arr.Jobs[0].ID = job.ID
+		a.arr.Profile = conversionProfile{Preset: "universal"}.effective()
+		a.arrStep()
+		job = a.arr.Jobs[0]
+		if job.State != "Eligible" || job.Output == nil || job.Output.Video.Codec != "hevc" {
+			t.Fatal("v2 scan", job)
+		}
+	}
 	job.Op = "convert"
 	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})
 	if e != nil || x.State != "Ready" {
