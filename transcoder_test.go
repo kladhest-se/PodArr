@@ -167,6 +167,31 @@ func TestArrTLS(t *testing.T) {
 		if j := p.arr.Jobs[0]; j.State != "Eligible" || j.Worker != cfg.Address {
 			t.Fatal("routing", j)
 		}
+		// A single paused worker must receive every job, even while no slot is free.
+		one := new(App)
+		one.arr.dir = t.TempDir()
+		one.arr.Config = p.arr.Config
+		for _, path := range []string{"a.mkv", "b.mkv", "c.mkv"} {
+			item := job.arrItem
+			item.Path = path
+			one.arr.add(item, "scan")
+		}
+		for range 3 {
+			one.arrStep()
+		}
+		if state := one.arr.Config.capacity(ctx, job); state.Waiting != 3 || state.Parallel != 1 || state.Running != 0 {
+			t.Fatal("server queue", state)
+		}
+		for _, pending := range one.arr.Jobs {
+			if pending.State != "Waiting" || pending.Worker != one.arr.Config.Address {
+				t.Fatal("pending", pending)
+			}
+		}
+		one.arr.Jobs[0].retryAt = time.Time{}
+		one.arrStep()
+		if state := one.arr.Config.capacity(ctx, job); state.Waiting != 3 {
+			t.Fatal("duplicate retry", state)
+		}
 	}
 	job.Op = "convert"
 	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})

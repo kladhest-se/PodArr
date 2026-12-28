@@ -1099,28 +1099,74 @@ arrUI.interests=(host,app,options,refresh)=>{
 }
 
 arrUI.conversions=async(host,pod,queue=false)=>{
- if(queue){
-  const q={Op:'linked'}
-  try{if(!(await api('transcoder',pod?{Transcoder:q}:q)).Linked)return}catch{return}
- }
  if(!host||host.querySelector('[data-conversions]'))return
+ const request=q=>api('transcoder',pod?{Transcoder:q}:q)
  const launch=document.createElement('button')
- launch.type='button';launch.dataset.conversions='';launch.textContent='BrokkrMedia · Optional video conversion'
- const cards=!queue&&host.querySelector('.arrServers')
- if(cards){
-  launch.innerHTML='<b>BrokkrMedia</b><small>Video conversion and worker pool</small><span>Manage →</span>'
-  launch.hidden=true
-  cards.prepend(launch)
-  const q={Op:'linked'}
-  api('transcoder',pod?{Transcoder:q}:q).then(x=>{if(!launch.dataset.edited)launch.hidden=!x.Linked}).catch(()=>{})
- }else host.prepend(launch)
- launch.onclick=()=>{
+ launch.type='button';launch.dataset.conversions='';launch.textContent='Conversion queue'
+ launch.onclick=openQueue
+ if(queue){
+  try{if((await request({Op:'linked'})).Linked&&host.isConnected)host.prepend(launch)}catch{}
+  return
+ }
+ host.innerHTML=`<h3>Remote transcoder connections</h3>
+ <p>Pair up to eight BrokkrMedia servers. Lower priority numbers run first. Ties favor the server with more free slots.</p>
+ <div class="arrServers" data-workers></div><p role="status"></p>
+ <div class="actions" data-tools><button type="button" data-check>Check capacity</button></div>
+ <div data-automatic><h3>Automatic conversion</h3>
+ <label><input type="checkbox"> Convert new video downloads automatically</label>
+ <p>Compatible files stay unchanged. Verified conversions replace originals with a 24-hour backup. HDR and extra tracks are skipped.</p></div>`
+ const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
+ const tools=host.querySelector('[data-tools]')
+ tools.append(launch)
+ tools.querySelector('[data-check]').onclick=()=>refresh({Op:'capacity'})
+ auto.onchange=async()=>{
+  if(auto.checked&&!await arrConfirm('Enable automatic conversion?','Verified MP4s replace new videos. Backups expire after 24 hours.')){auto.checked=false;return}
+  auto.disabled=true
+  if(!await refresh({Op:'automatic',Config:{Auto:auto.checked}}))auto.checked=!auto.checked
+  auto.disabled=false
+ }
+ let version=0
+ async function refresh(q={Op:'status'}){
+  const n=++version
+  note.textContent=q.Op==='capacity'?'Checking capacity…':'Loading…'
+  try{
+   const x=await request(q)
+   if(n!==version||!host.isConnected)return
+   const servers=x.Servers||[]
+   rows.replaceChildren()
+   auto.checked=x.Config.Auto
+   tools.hidden=host.querySelector('[data-automatic]').hidden=!x.Linked
+   for(const c of servers.sort((a,b)=>a.Priority-b.Priority)){
+    const b=document.createElement('button')
+    b.type='button'
+    const cap=x.Capacity?.find(v=>v.Address===c.Address)
+    for(const text of [c.Name||c.Address,c.Name&&c.Address,(c.Disabled?'Disabled':'Enabled')+' · Priority '+c.Priority,cap&&(cap.Parallel?cap.FreeSlots+' / '+cap.Parallel+' slots free · '+cap.Running+' running · '+cap.Waiting+' waiting '+(cap.Reason||''):cap.Reason)]){
+     if(!text)continue
+     const el=document.createElement(b.childElementCount?'small':'b')
+     el.textContent=text;b.append(el)
+    }
+    b.onclick=()=>editor(c,servers.length)
+    rows.append(b)
+   }
+   if(servers.length<8){
+    const add=document.createElement('button')
+    add.type='button';add.className='arrAdd';add.innerHTML='<strong>＋</strong>Add remote transcoder connection'
+    add.onclick=()=>editor({},servers.length)
+    rows.append(add)
+   }
+   const enabled=servers.filter(c=>!c.Disabled).length
+   note.textContent=!x.Linked?'Add a server to start transcoding.':(x.Paused?'Queue paused · ':'')+enabled+' enabled · BrokkrMedia controls parallel jobs and queues remaining requests.'
+   return true
+  }catch(e){note.textContent=e.message;return false}
+ }
+ await refresh()
+ function editor(c,count){
   const d=document.createElement('dialog')
   d.className='arrConversions'
-  d.setAttribute('aria-label','Video conversions')
-  d.innerHTML=`<div class="spread"><h2>BrokkrMedia</h2><button aria-label="Close">×</button></div>
-  <p role="status">Connecting…</p>
-  <h3>Connection</h3>
+  d.setAttribute('aria-label','Remote transcoder connection')
+  d.innerHTML=`<div class="spread"><h2>${c.Address?'Edit':'Add'} remote transcoder connection</h2><button aria-label="Close">×</button></div>
+  <h3>BrokkrMedia</h3>
+  <label>Name<input maxlength="80" placeholder="Living room server"></label>
   <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
   <button type="button" class="primary" data-register>Connect with BrokkrMedia</button>
   <label>Manual pairing code (optional)<input type="password" autocomplete="new-password" placeholder="Paste this app’s private code"></label>
@@ -1129,18 +1175,19 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
   <label>Shared base directory (optional)<input type="text" placeholder="/shared/brokkrmedia"></label>
   <p data-layout></p>
-  <h3>Conversion</h3>
-  <label><input type="checkbox"> Convert new video downloads automatically</label>
-  <p>Compatible files stay unchanged. Conversions replace the library file and keep a hidden backup for 24 hours. HDR and extra tracks are skipped.</p>
-  <div class="actions"><button data-op="test">Test connection</button><button data-op="save" class="primary">Test and save</button><button hidden data-op="addWorker">Add as extra worker</button><button data-op="disconnect">Disconnect all</button></div>
-  <div data-pool hidden><h3>Worker pool</h3>
-  <p>To add a worker, enter its HTTPS address and pair it above, then choose Add as extra worker. Each worker needs the same media files. Test and save replaces the primary connection.</p>
-  <div data-workers></div><button data-op="capacity">Check capacity</button></div>
-  <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
-  <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
-  <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
+  <h3>Scheduling</h3>
+  <label>Priority (1 runs first)<input type="number" min="1" max="100" required></label>
+  <p>Priority applies when several servers are enabled. Set parallel jobs on the BrokkrMedia server.</p>
+  <p role="status"></p>
+  <div class="actions"><button data-test>Test connection</button><button class="primary" data-save>Test and save</button></div>
+  ${c.Address?'<div class="actions"><button data-toggle>'+(c.Disabled?'Enable':'Disable')+' server</button><button class="danger" data-remove>Remove</button></div>':''}`
   document.body.append(d)
-  const [addr,pair,prefix,finished,auto,filter]=d.querySelectorAll('input')
+  const [name,addr,pair,prefix,finished,priority]=d.querySelectorAll('input')
+  name.value=c.Name||'';addr.value=c.Address||'';prefix.value=c.Prefix||''
+  priority.value=c.Priority||50
+  if(c.Address)pair.placeholder='Paired · leave blank to keep'
+  const note=d.querySelector('[role=status]')
+  let approval=null,cleanup=()=>{}
   const suffix='/finished/podarr'
   let legacy=''
   const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+suffix:''
@@ -1150,8 +1197,10 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   }
   finished.oninput=previewStorage
   previewStorage()
-  const note=d.querySelector('[role=status]'),list=d.querySelector('.arrJobs')
-  let timer,seq=0,jobs=[],approval=null,cleanup=()=>{}
+  const path=c.Finished||''
+  legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path
+  finished.value=legacy||path.slice(0,-suffix.length)
+  previewStorage()
   const register=d.querySelector('[data-register]')
   addr.oninput=pair.oninput=()=>{approval=null;cleanup()}
   register.onclick=async()=>{
@@ -1191,7 +1240,42 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    }catch(e){cleanup();win.close();note.textContent=e.message}
   }
   d.querySelector('button').onclick=()=>d.close()
-  d.onclose=()=>{cleanup();clearTimeout(timer);d.remove()}
+  d.onclose=()=>{cleanup();d.remove()}
+  async function send(Op){
+   if(d.dataset.busy||!priority.reportValidity())return
+   d.dataset.busy='1'
+   note.textContent='Testing connection…'
+   try{
+    const Config={Name:name.value,Address:addr.value,Pair:pair.value,Prefix:prefix.value.trim(),Finished:outputPath(),Priority:+priority.value,Disabled:!!c.Disabled}
+    const result=await request({Op,ID:c.Address||'',Config,...(approval||{})})
+    if(Op==='test'){note.textContent=result.Note||'Connection successful';return}
+    d.close();await refresh()
+   }catch(e){note.textContent=e.message}finally{delete d.dataset.busy}
+  }
+  d.querySelector('[data-test]').onclick=()=>send('test')
+  d.querySelector('[data-save]').onclick=()=>send(c.Address?'save':count?'addWorker':'createWorker')
+  if(c.Address){
+   async function change(Op){
+    try{await request({Op,ID:c.Address,Config:{Disabled:!c.Disabled}});d.close();await refresh()}
+    catch(e){note.textContent=e.message}
+   }
+   d.querySelector('[data-toggle]').onclick=()=>change('toggleWorker')
+   d.querySelector('[data-remove]').onclick=async()=>{if(await arrConfirm('Remove server?',count===1?'Removing the last server pauses the conversion queue.':'Remove this server and its pairing?'))change('removeWorker')}
+  }
+  d.showModal()
+ }
+ function openQueue(){
+  const d=document.createElement('dialog')
+  d.className='arrConversions'
+  d.innerHTML=`<div class="spread"><h2>Conversion queue</h2><button aria-label="Close">×</button></div><p role="status"></p>
+  <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
+  <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
+  <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
+  document.body.append(d)
+  const filter=d.querySelector('input'),note=d.querySelector('[role=status]'),list=d.querySelector('.arrJobs')
+  let timer,seq=0,jobs=[]
+  d.querySelector('button').onclick=()=>d.close()
+  d.onclose=()=>{clearTimeout(timer);d.remove();if(!queue)refresh()}
   function paint(){
    const visible=jobs.filter(j=>(j.Title+' '+j.State).toLowerCase().includes(filter.value.toLowerCase()))
    list.replaceChildren()
@@ -1204,49 +1288,18 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     function action(op,name){const b=document.createElement('button');b.textContent=name;b.dataset.op=op;b.dataset.id=j.ID;row.append(b)}
     if(j.State==='Eligible')action('convert','Convert')
     if(['Failed','Cancelled'].includes(j.State))action('retry','Retry')
-    if(['Queued','Waiting'].includes(j.State))action('first','Move first')
+    if(j.State==='Queued')action('first','Move first')
     if(['Queued','Waiting','Checking','Encoding','Receiving'].includes(j.State))action('cancel','Cancel')
     list.append(row)
    }
   }
   filter.oninput=paint
-  async function send(Op,ID='',initial=false){
+  async function send(Op,ID=''){
    const n=++seq;clearTimeout(timer)
-   const q={Op,ID,...(approval||{})}
-   if(['test','save','addWorker'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value.trim(),Finished:outputPath(),Auto:auto.checked}
    try{
-    const x=await api('transcoder',pod?{Transcoder:q}:q)
+    const x=await request({Op,ID})
     if(!d.open||n!==seq)return
-    if(initial||Op==='save'||Op==='addWorker'||Op==='disconnect'){
-     if(cards){launch.dataset.edited='1';launch.hidden=!x.Linked}
-     approval=null
-     addr.value=x.Config.Address;prefix.value=x.Config.Prefix||''
-     const path=x.Config.Finished||''
-     legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path
-     finished.value=legacy||path.slice(0,-suffix.length)
-     auto.checked=x.Config.Auto;pair.value=''
-     pair.placeholder=x.Linked?'Paired · leave blank to keep':'Paste this app’s private code'
-     previewStorage()
-    }
-    note.textContent=[approval?'Approved · Test and save to finish':x.Linked?'Paired':'Not paired',x.Paused?'Paused':'',x.Note].filter(Boolean).join(' · ')
-    d.querySelector('[data-op=disconnect]').hidden=!x.Linked
-    d.querySelector('[data-op=addWorker]').hidden=!x.Linked
-    d.querySelector('[data-pool]').hidden=!x.Linked
-    if(initial||Op!=='status'){
-     const rows=d.querySelector('[data-workers]')
-     rows.replaceChildren()
-     for(const [i,address] of [x.Config.Address,...(x.Workers||[])].entries()){
-      const row=document.createElement('p'),s=x.Capacity?.find(v=>v.Address===address)
-      row.textContent=(i?'Worker '+(i+1):'Primary')+' · '+address
-      if(s)row.append(document.createElement('br'),s.Parallel?s.FreeSlots+' / '+s.Parallel+' free · '+s.Running+' running · '+s.Waiting+' waiting '+s.Reason:s.Reason)
-      if(i){
-       const remove=document.createElement('button')
-       remove.dataset.op='removeWorker';remove.dataset.id=address;remove.textContent='Remove'
-       row.append(' ',remove)
-      }
-      rows.append(row)
-     }
-    }
+    note.textContent=x.Paused?'Paused':''
     d.querySelector('section').hidden=!x.Linked
     const pause=d.querySelector('[data-op=pause],[data-op=resume]')
     pause.dataset.op=x.Paused?'resume':'pause';pause.textContent=x.Paused?'Resume queue':'Pause queue'
@@ -1257,14 +1310,9 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   d.onclick=async e=>{
    const b=e.target.closest('[data-op]');if(!b)return
    if(b.dataset.op==='convert'&&!await arrConfirm('Convert '+(b.dataset.id==='all'?'all eligible videos':'this video')+'?','The verified MP4 will replace the original. A hidden backup is retained for 24 hours.'))return
-   if(b.dataset.op==='disconnect'&&!await arrConfirm('Disconnect all workers?','The conversion queue will pause.'))return
-   if(b.dataset.op==='save'&&auto.checked&&!await arrConfirm('Enable automatic conversion?','New videos will be replaced with verified MP4s. Backups expire after 24 hours.'))return
    b.disabled=true;await send(b.dataset.op,b.dataset.id);b.disabled=false
   }
-  const initialFields=[addr,pair,prefix,finished,auto,register,...d.querySelectorAll('[data-op]')]
-  initialFields.forEach(el=>el.disabled=true)
-  d.showModal()
-  send('status','',true).finally(()=>initialFields.forEach(el=>el.disabled=false))
+  d.showModal();send('status')
  }
 }
 
@@ -1387,10 +1435,7 @@ function settingsPicker(title,items){
  if(!d.lastElementChild.childElementCount)d.lastElementChild.textContent='All options have been added.'
 }
 function connectionPicker(host,items){
- const worker=host.querySelector('[data-conversions]')
- host.querySelector('[data-add-link]').onclick=()=>settingsPicker('Add connection',[
-  ...items,['BrokkrMedia',()=>worker.click(),!worker.hidden]
- ])
+ host.querySelector('[data-add-link]').onclick=()=>settingsPicker('Add connection',items)
 }
 
 function playbackPanel(form,provider,saved){
