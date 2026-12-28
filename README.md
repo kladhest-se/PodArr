@@ -13,6 +13,30 @@ Video conversion is optional. To pair [BrokkrMedia](https://github.com/kladhest-
 
 [Local and Synology setup](SETUP.md) · [Plex setup](TUBEMETA.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
 
+## Build the Synology SPK
+
+The package targets `broadwellnk` on DSM 7.4.1-90080 or newer and uses the `sc-podarr` service account. Install SynoCommunity **FFmpeg 8** (`ffmpeg8`) on the NAS.
+
+Use macOS or Linux with Git, Go 1.27.5, Python 3, a POSIX shell and shasum. Docker is optional. Skip the first two commands if already at the repository root.
+
+```sh
+git clone https://github.com/kladhest-se/PodArr.git
+cd PodArr
+set -e
+go test ./...
+sh build-spk.sh
+```
+
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0040-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+
+To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
+
+```sh
+(cd dist && shasum -a 256 -c PodArr-0.1-0040-broadwellnk.spk.sha256)
+```
+
+Back up your configuration and database, then select the SPK in **DSM → Package Center → Manual Install**. For upgrades, increment the build number in `synology/INFO` and keep the filename in `build-spk.sh` in sync. Renaming the file alone does not change the package version.
+
 ## Connections
 
 In **Settings → Connections**, choose **Plex → Configure → Sign in with Plex**. Approve access, select your server and libraries, then save.
