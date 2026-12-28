@@ -363,6 +363,7 @@ function elapsed(seconds){
  return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)
 }
 function transferStatus(v){
+ if(v.Status==='Queued'&&v.Stage)return esc(v.Stage)
  if(v.Status!=='Downloading')return esc(v.Status)
  if(v.Stage)return esc(v.Stage)+' · '+(size(v.Received)||'')
  const eta=v.Rate&&v.Size>v.Received?' · '+elapsed(Math.ceil((v.Size-v.Received)/v.Rate))+' left · '+size(v.Size-v.Received)+' remaining · Finish '+new Date(Date.now()+1000*(v.Size-v.Received)/v.Rate).toLocaleTimeString():''
@@ -382,12 +383,12 @@ function updateTransfers(next){
  for(const [j,v] of c.Episodes.entries()){
  const prev=old.Episodes[j]
  if(v.ID!==prev.ID||v.Status!==prev.Status)return false
- if(v.Status==='Downloading')index.set(c.ID+'/'+v.ID,v)
+ if(active(v))index.set(c.ID+'/'+v.ID,v)
  }
  }
  library=next
  downloadBadge(next.flatMap(c=>c.Episodes.map(v=>({v}))))
- for(const state of document.querySelectorAll('#main .state.Downloading')){
+ for(const state of document.querySelectorAll('#main .state.Downloading, #main .state.Queued')){
  const r=state.closest('[data-episode]').dataset
  const v=index.get(r.id+'/'+r.episode)
  if(v)state.innerHTML=transferStatus(v)
@@ -691,7 +692,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0048</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0049</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }

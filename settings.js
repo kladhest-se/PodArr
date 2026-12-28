@@ -28,7 +28,7 @@ function setValue(key,value){
  if(parts.length)queuePreview()
 }
 function field(key,title,help='',choices=null){
- const value=valueOfSetting(key)
+ const value=key==='YouTubeDelay'?(draft.YouTubeDelay??120):valueOfSetting(key)
  const id='pref-'+key
  let control
  if(choices){
@@ -96,6 +96,7 @@ function settingsContent(){
  case 'Media Management':return '<p>Choose one root per media type. Changing a root clears that library and its queue. Files stay in place. Add subscriptions again, then use Import to match files by filename.</p>'+both(k=>`<div class="mediaRoot"><label for="pref-${k}.Root">Root folder</label><div class="rootLine"><input id="pref-${k}.Root" data-key="${k}.Root" value="${esc(draft[k].Root)}" required pattern="/.*"><button data-browse="${k}.Root">Browse…</button><button data-import="${k}">Import</button></div><div class="spread"><b>File naming</b><button type="button" data-names="${k}">Edit naming</button></div>${sample(k)}</div>`)
  +group('Permissions','<div class="mediaAccess">'+field('SetPermissions','Set permissions')+field('FolderMode','Folder chmod')+field('FileMode','File chmod')+field('MediaUser','Owner (user or UID)')+field('MediaGroup','Group (name or GID)')+'<code id="modePreview"></code><p>Applies to new downloads and new media folders. Leave file mode blank to derive it from folders. Blank ownership fields keep existing values. DSM must allow the change.</p></div>')
  case 'Downloads':return group('Queue',field('Pause','Pause new downloads','Active transfers will finish.')+
+ field('YouTubeDelay','Wait between YouTube videos (seconds)','0–3600 seconds. A delay runs one YouTube transfer at a time across audio and video. Set 0 to use normal transfer limits.')+
  field('Retries','Automatic retries','0–8 attempts, starting at 30 seconds with exponential backoff.')+
  '<details data-advanced><summary>Transfer limits and schedule</summary>'+field('PerHost','Transfers per provider or host','0 uses library limits only.')+
  field('LimitKB','KiB/s per transfer','0 for unlimited.')+
@@ -202,7 +203,7 @@ function settingsPage(){
  const b=e.target,key=b.dataset.key
  if(!key)return
  const old=valueOfSetting(key)
- setValue(key,typeof old==='boolean'?b.checked:typeof old==='number'?Number(b.value):b.value)
+ setValue(key,typeof old==='boolean'?b.checked:b.type==='number'||typeof old==='number'?Number(b.value):b.value)
  }
 
  for(const b of settingsHost.querySelectorAll('[data-names]'))b.onclick=()=>podcastNames(b.dataset.names)

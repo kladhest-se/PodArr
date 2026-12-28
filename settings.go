@@ -20,6 +20,7 @@ type LibrarySettings struct {
 	Monitor, Seasons           bool
 }
 type Settings struct {
+	YouTubeDelay                                             *int
 	SetPermissions, NoYouTube                                bool
 	FolderMode, FileMode, MediaUser, MediaGroup              string
 	AddedServices                                            map[string]bool
@@ -261,6 +262,9 @@ func (a *App) chooseFile(c *Channel, v Episode) string {
 	return name
 }
 func (s Settings) validate() error {
+	if s.YouTubeDelay != nil && (*s.YouTubeDelay < 0 || *s.YouTubeDelay > 3600) {
+		return errors.New("Choose 0 to 3600 seconds between YouTube downloads")
+	}
 	if s.SetPermissions {
 		if _, _, err := s.mediaMode(); err != nil {
 			return err

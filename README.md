@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0048-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0049-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0048-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0049-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -70,3 +70,7 @@ In Media Management, use Edit naming separately for audio and video podcasts. En
 Open Settings → Connections and select the saved Plex or Jellyfin connection. Plex loads the available libraries from the saved server. Use Refresh libraries to retry. Library scans require permission on the server. Under Playback sync, use Find libraries, select a library and compare files before enabling sync.
 
 In Settings → Transcoding, add a remote transcoder connection. Set Media root to the parent of the mapped library folders. For a file under `/media/tv`, use `/media` and map `tv` on the worker. Leave Shared base directory empty for HTTPS delivery. For shared delivery enter the client path to the worker’s `BaseDir`. The app uses `finished/podarr` within it. Test and save verifies that both devices see the same output directory. Previously configured output folders remain usable.
+
+## YouTube pacing
+
+YouTube transfers run one at a time and wait two minutes after each download attempt. Set the delay to 0–3600 seconds in Settings → Downloads → Queue. Zero disables pacing. The timer is local to this process and resets on restart.

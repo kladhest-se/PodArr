@@ -29,6 +29,7 @@ var assets embed.FS
 var page []byte
 
 type App struct {
+	youtubeLast                      time.Time
 	tags                             tagProgress
 	plexSessions                     map[string]plexLogin
 	arr                              arrQueue
@@ -237,6 +238,7 @@ func (a *App) next(kind string) (string, Episode) {
 		return "", Episode{}
 	}
 	limit := max(1, a.prefs.library(kind).Parallel)
+	youtubeBusy := false
 	hosts := map[string]int{}
 	inFlight := map[[2]string]bool{}
 	for _, ch := range a.channels {
@@ -244,6 +246,9 @@ func (a *App) next(kind string) (string, Episode) {
 			if v.Status == "Downloading" {
 				if v.URL != "" {
 					inFlight[[2]string{v.ID, v.URL}] = true
+				}
+				if v.Provider == "YouTube" {
+					youtubeBusy = true
 				}
 				hosts[sourceHost(v)]++
 			}
@@ -265,6 +270,9 @@ func (a *App) next(kind string) (string, Episode) {
 				}
 			}
 			if inFlight[[2]string{v.ID, v.URL}] {
+				continue
+			}
+			if v.Provider == "YouTube" && youtubeDelay(a.prefs.YouTubeDelay) > 0 && (youtubeBusy || time.Now().Before(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)))) {
 				continue
 			}
 			if v.Status == "Queued" && videoToolError(v.Provider) != nil {
@@ -498,6 +506,9 @@ func (a *App) transfer(id string, v Episode) {
 }
 func (a *App) finishTransfer(id string, v Episode, started time.Time, err error) {
 	a.Lock()
+	if v.Provider == "YouTube" {
+		a.youtubeLast = time.Now()
+	}
 	ep := a.find(id).episode(v.ID)
 	delete(a.stops, id+v.ID)
 	ep.Rate = 0
@@ -1051,6 +1062,9 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		for _, c := range a.channels {
 			for _, v := range c.Episodes {
 				if v.Status == "Downloading" || v.Status == "Queued" {
+					if v.Status == "Queued" && v.Provider == "YouTube" {
+						v.Stage = youtubeWait(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)), time.Now())
+					}
 					list = append(list, transfer{c.ID, v.ID, v.Status, v.Stage, v.Rate, v.Received, v.Size})
 				}
 			}
