@@ -1401,13 +1401,14 @@ function settingsDrawer(title,body){
 function settingsPicker(title,items){
  const d=settingsDrawer(title,'<div class="arrChoices"></div>')
  for(const [name,open,added] of items){
+  if(added)continue
   const b=document.createElement('button')
   b.type='button'
-  b.textContent=name+(added?' · Added':'')
-  b.disabled=added
+  b.textContent=name
   b.onclick=()=>{d.close();open()}
   d.lastElementChild.append(b)
  }
+ if(!d.lastElementChild.childElementCount)d.lastElementChild.textContent='All options have been added.'
 }
 function connectionPicker(host,items){
  const worker=host.querySelector('[data-conversions]')

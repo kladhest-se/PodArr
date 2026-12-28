@@ -115,7 +115,7 @@ function settingsContent(){
  case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Add show artwork to MP3 and M4A episodes. PodArr writes text tags independently of this setting.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))+
  group('Audio metadata','<p>Repair artist, album artist, album and episode titles in managed MP3 and M4A downloads. PodArr uses the show name as artist and groups albums by year. The audio is copied without re-encoding.</p><button type="button" id="repairAudio">Repair audio tags</button><p role="status" id="tagReport"></p>')
  case 'General':return group('Server',field('Name','Instance name','Shown in the header and browser tab.')+field('Minutes','Refresh interval','Minutes between automatic feed checks, from 5 to 1440.'))
- case 'Connections':return '<h3>Connections</h3><div class="arrServers"><button type="button" class="arrAdd" data-add-link><strong>＋</strong>Add connection</button></div><button data-tool="connections">Test saved connections</button>'+group('Notifications','<p>Configure Discord, Telegram, ntfy or a webhook in connect.json.</p>')
+ case 'Connections':return '<h3>Connections</h3><div class="arrServers"><button type="button" class="arrAdd" data-add-link><strong>＋</strong>Add connection</button></div><button data-tool="connections">Test saved connections</button>'+group('Notifications','<p>Configure Discord, Telegram, or ntfy in connect.json.</p>')
  case 'Security':return webAccessPanel(group)+group('Access & API','<div class="connectionState" id="linkState"></div>'+desk.apiCopy()+control('token','Create or replace API key')+control('disable','Revoke API key'))
  case 'Appearance':return group('This browser',desk.densityControl())+group('Interface',field('Home','Start page','', ['Home','Library','Audio','Video','Queue','Downloads','Wanted','Calendar','Listen'].map(x=>[x,kinds.includes(x)?x+' Podcasts':x]))+field('Compact','Compact episode rows'))
  }
@@ -327,7 +327,34 @@ async function podConnections(host){
  b.onclick=()=>edit(name)
  host.querySelector('[data-add-link]').before(b)
  }
- connectionPicker(host,names.filter(k=>!state[k]).map(k=>[k,()=>edit(k)]))
+ function webhook(id=''){
+  const d=settingsDrawer(id?'Edit custom webhook':'Add custom webhook',`<form class="arrServerForm">
+   <label>Webhook URL<input type="password" autocomplete="new-password" required placeholder="https://example.com/hook"></label>
+   <p>Downloads and failures are sent as JSON. Enter a new URL to replace a saved destination.</p>
+   <p role="status"></p><div class="actions">${id?'<button type="button" data-delete>Remove</button>':''}<button class="primary">Save</button></div></form>`)
+  async function submit(Operation){
+   const form=d.querySelector('form')
+   if(form.dataset.busy)return
+   form.dataset.busy='1'
+   try{
+    await api('mediaServer',{Server:{Name:'Webhook',Operation,HookID:id,Address:form.querySelector('input').value}})
+    d.close()
+    host.querySelectorAll('[data-server]').forEach(b=>b.remove())
+    await podConnections(host)
+   }catch(e){form.querySelector('p[role]').textContent=e.message;delete form.dataset.busy}
+  }
+  d.querySelector('form').onsubmit=e=>{e.preventDefault();submit('save')}
+  if(id)d.querySelector('[data-delete]').onclick=async()=>{if(await arrConfirm('Remove webhook','Remove this notification destination?'))submit('remove')}
+ }
+ for(const [id,label] of Object.entries(state.Webhooks||{})){
+  const b=document.createElement('button')
+  b.type='button'
+  b.dataset.server=id
+  b.textContent='Custom webhook · '+label
+  b.onclick=()=>webhook(id)
+  host.querySelector('[data-add-link]').before(b)
+ }
+ connectionPicker(host,[...names.filter(k=>!state[k]).map(k=>[k,()=>edit(k)]),['Custom webhook',()=>webhook()]])
  }catch(err){notify(err.message,'error');connectionPicker(host,[])}
 }
 function podServices(){
@@ -347,7 +374,7 @@ function podServices(){
  d.querySelector('[data-apply]').onclick=()=>apply(true)
  if(added)d.querySelector('[data-remove]').onclick=()=>apply(false)
  }
- choices.push([name,edit,added])
+ if(!added)choices.push([name,edit])
  if(!added)continue
  const b=document.createElement('button')
  b.type='button'
@@ -355,5 +382,6 @@ function podServices(){
  b.onclick=edit
  $('addService').before(b)
  }
+ $('addService').hidden=!choices.length
  $('addService').onclick=()=>settingsPicker('Add service',choices)
 }

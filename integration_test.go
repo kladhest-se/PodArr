@@ -120,3 +120,23 @@ func TestMediaServerEditor(t *testing.T) {
 		t.Fatal("missing scan")
 	}
 }
+
+func TestExtraWebhook(t *testing.T) {
+	a := App{data: t.TempDir()}
+	for _, dest := range []string{"https://example.com/private", "https://example.org/private"} {
+		cfg, err := a.mediaServer(serverChange{Name: "Webhook", Operation: "save", Address: dest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Webhooks) == 2 {
+			for id := range cfg.Webhooks {
+				updated, err := a.mediaServer(serverChange{Name: "Webhook", Operation: "remove", HookID: id})
+				if err != nil || len(updated.Webhooks) != 1 || updated.Webhooks[id] != "" {
+					t.Fatal("wrong hook removed", err)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing second hook")
+}

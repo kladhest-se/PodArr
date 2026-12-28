@@ -56,7 +56,7 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 	x.CanInstall = updateAllowed && !a.access.open.Load()
 	x.Installed = buildRef
 	x.Overlay = buildRef != ""
-	x.Bundle = "0.1-0044"
+	x.Bundle = "0.1-0045"
 	if updateHome != "" {
 		x.Bundle = filepath.Base(updateHome)
 	}

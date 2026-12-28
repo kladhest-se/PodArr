@@ -763,7 +763,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		var hasKey bool
 		a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM access_keys WHERE scope='api' AND token!='')").Scan(&hasKey)
 		out.Encode(map[string]any{"Plex": cfg.Plex != "" && cfg.PlexToken != "", "Jellyfin": cfg.Jellyfin != "" && cfg.JellyfinToken != "", "API": hasKey,
-			"PlexURL": publicAddress(cfg.Plex), "JellyfinURL": publicAddress(cfg.Jellyfin), "Section": cfg.PlexSection, "Audio": cfg.PlexAudioSection, "Video": cfg.PlexVideoSection})
+			"Webhooks": cfg.hookLabels(), "PlexURL": publicAddress(cfg.Plex), "JellyfinURL": publicAddress(cfg.Jellyfin), "Section": cfg.PlexSection, "Audio": cfg.PlexAudioSection, "Video": cfg.PlexVideoSection})
 		return
 	case "connections":
 		out.Encode(a.testConnections(r.Context()))

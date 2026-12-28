@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -38,7 +39,7 @@ func (a *App) externalAPI(w http.ResponseWriter, r *http.Request) bool {
 	var result any
 	switch strings.TrimPrefix(path, "/api/v1/") {
 	case "system/status":
-		result = map[string]any{"appName": "PodArr", "version": "0.1-0044", "channels": len(a.channels), "ready": a.media != nil}
+		result = map[string]any{"appName": "PodArr", "version": "0.1-0045", "channels": len(a.channels), "ready": a.media != nil}
 	case "library":
 		result = append([]Channel{}, a.channels...)
 	case "queue", "history":
@@ -107,12 +108,14 @@ func plexEndpoint(raw, section string, check bool) string {
 }
 
 type connectionConfig struct {
+	Webhooks                                                         map[string]string
 	Discord, TelegramToken, ChatID, Ntfy, Webhook                    string
 	Plex, PlexSection, PlexAudioSection, PlexVideoSection, PlexToken string
 	Jellyfin, JellyfinToken                                          string
 }
 
 type serverChange struct {
+	HookID                                                 string
 	Session                                                string
 	Name, Operation, Address, Token, Section, Audio, Video string
 }
@@ -130,7 +133,7 @@ func (a *App) mediaServer(change serverChange) (connectionConfig, error) {
 	a.Lock()
 	defer a.Unlock()
 	var cfg connectionConfig
-	if change.Name != "Plex" && change.Name != "Jellyfin" {
+	if change.Name != "Webhook" && change.Name != "Plex" && change.Name != "Jellyfin" {
 		return cfg, errors.New("Unknown media server")
 	}
 	if change.Operation != "save" && change.Operation != "remove" && change.Operation != "test" {
@@ -146,6 +149,48 @@ func (a *App) mediaServer(change serverChange) (connectionConfig, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil || json.Unmarshal(raw, &cfg) != nil {
 		return cfg, errors.New("Check connect.json before editing connections")
+	}
+	if change.Name == "Webhook" {
+		id := change.HookID
+		if change.Operation == "test" {
+			return cfg, errors.New("Use Test saved connections")
+		}
+		if cfg.Webhooks == nil {
+			cfg.Webhooks = map[string]string{}
+		}
+		if id == "" && change.Operation == "save" {
+			id = rand.Text()
+		} else if cfg.hookURLs()[id] == "" {
+			return cfg, errors.New("Webhook no longer exists")
+		}
+		address := ""
+		if change.Operation == "save" {
+			address = strings.TrimSpace(change.Address)
+			u, e := url.Parse(address)
+			if e != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+				return cfg, errors.New("Enter an HTTP or HTTPS webhook URL")
+			}
+		}
+		key := "Webhooks"
+		if id == "legacy" {
+			key = "Webhook"
+			cfg.Webhook = address
+		} else if address == "" {
+			delete(cfg.Webhooks, id)
+		} else {
+			cfg.Webhooks[id] = address
+		}
+		for k := range fields {
+			if strings.EqualFold(k, key) {
+				delete(fields, k)
+			}
+		}
+		if id == "legacy" {
+			fields[key], _ = json.Marshal(cfg.Webhook)
+		} else {
+			fields[key], _ = json.Marshal(cfg.Webhooks)
+		}
+		return cfg, writePrivate(path, fields)
 	}
 	name := change.Name
 	address := strings.TrimSpace(change.Address)
@@ -224,4 +269,24 @@ func (a *App) mediaServer(change serverChange) (connectionConfig, error) {
 		delete(a.plexSessions, change.Session)
 	}
 	return draft, nil
+}
+
+func (cfg connectionConfig) hookURLs() map[string]string {
+	out := map[string]string{}
+	if cfg.Webhook != "" {
+		out["legacy"] = cfg.Webhook
+	}
+	for id, dest := range cfg.Webhooks {
+		out[id] = dest
+	}
+	return out
+}
+func (cfg connectionConfig) hookLabels() map[string]string {
+	labels := map[string]string{}
+	for id, dest := range cfg.hookURLs() {
+		if u, e := url.Parse(dest); e == nil {
+			labels[id] = u.Hostname() + " · " + id[:min(6, len(id))]
+		}
+	}
+	return labels
 }

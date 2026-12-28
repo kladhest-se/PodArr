@@ -336,7 +336,9 @@ func (a *App) notifyMedia(title, status, kind string) {
 		data, _ := json.Marshal(payload)
 		send(dst, "POST", string(data), "application/json", false)
 	}
-	post(cfg.Webhook, map[string]string{"title": title, "status": status})
+	for _, dest := range cfg.hookURLs() {
+		post(dest, map[string]string{"title": title, "status": status})
+	}
 	post(cfg.Discord, map[string]any{"content": msg, "allowed_mentions": map[string]any{"parse": []string{}}})
 	if cfg.TelegramToken != "" && cfg.ChatID != "" {
 		post("https://api.telegram.org/bot"+cfg.TelegramToken+"/sendMessage", map[string]string{"chat_id": cfg.ChatID, "text": msg})
@@ -511,6 +513,9 @@ func checkConnections(ctx context.Context, cfg connectionConfig) map[string]stri
 	check("Jellyfin", cfg.Jellyfin)
 	check("Discord", cfg.Discord)
 	check("Webhook", cfg.Webhook)
+	for id, dest := range cfg.Webhooks {
+		check("Webhook "+id, dest)
+	}
 	check("ntfy", cfg.Ntfy)
 	if cfg.TelegramToken != "" {
 		check("Telegram", "https://api.telegram.org/bot"+cfg.TelegramToken+"/getMe")
