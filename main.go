@@ -689,10 +689,6 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		out.Encode(a.tagStatus(q.Action == "repairAudioTags"))
 		return
 	case "transcoder":
-		if !a.access.enabled() || a.access.open.Load() {
-			http.Error(w, "Enable sign-in to manage conversions", 403)
-			return
-		}
 		a.arrAction(w, r, q.Transcoder)
 		return
 	case "add-status":

@@ -1,5 +1,5 @@
 package="PodArr"
-version="0.1-0049"
+version="0.1-0050"
 displayname="PodArr"
 description="Manage audio and video podcasts from public feeds. DSM creates or reuses download-podarr and grants sc-podarr read/write access. Launch PodArr on HTTPS port 18474."
 arch="broadwellnk"

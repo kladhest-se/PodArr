@@ -513,8 +513,8 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			*saved = cfg
 			q.pending = ""
 		} else if c.Op == "addWorker" {
-			if q.Config.Pair == "" || q.Config.Address == cfg.Address || len(q.Pool) >= 7 {
-				fail("Use a different worker address. Up to eight workers are supported.")
+			if q.Config.Pair == "" || q.Config.Address == cfg.Address {
+				fail("Use a different worker address.")
 				return
 			}
 			q.Pool = append(q.Pool, cfg)

@@ -1108,17 +1108,16 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   try{if((await request({Op:'linked'})).Linked&&host.isConnected)host.prepend(launch)}catch{}
   return
  }
- host.innerHTML=`<h3>Remote transcoder connections</h3>
- <p>Pair up to eight BrokkrMedia servers. Lower priority numbers run first. Ties favor the server with more free slots.</p>
- <div class="arrServers" data-workers></div><p role="status"></p>
- <div class="actions" data-tools><button type="button" data-check>Check capacity</button></div>
- <div data-automatic><h3>Automatic conversion</h3>
+ host.innerHTML=`<h3>Connections</h3>
+ <div class="arrServers" data-workers><button type="button" class="arrAdd"><strong>＋</strong>Add connection</button></div>
+ <p role="status" hidden></p>
+ <div data-automatic hidden><h3>Automatic conversion</h3>
  <label><input type="checkbox"> Convert new video downloads automatically</label>
  <p>Compatible files stay unchanged. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
  const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
- const tools=host.querySelector('[data-tools]')
- tools.append(launch)
- tools.querySelector('[data-check]').onclick=()=>refresh({Op:'capacity'})
+ const add=rows.querySelector('.arrAdd')
+ let serverCount=0
+ add.onclick=()=>editor({},serverCount)
  auto.onchange=async()=>{
   if(auto.checked&&!await arrConfirm('Enable automatic conversion?','Verified MP4s replace new videos. Originals are removed after import.')){auto.checked=false;return}
   auto.disabled=true
@@ -1128,36 +1127,28 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  let version=0
  async function refresh(q={Op:'status'}){
   const n=++version
-  note.textContent=q.Op==='capacity'?'Checking capacity…':'Loading…'
+  note.hidden=true
   try{
    const x=await request(q)
    if(n!==version||!host.isConnected)return
    const servers=x.Servers||[]
-   rows.replaceChildren()
+   serverCount=servers.length
+   rows.replaceChildren(add)
    auto.checked=x.Config.Auto
-   tools.hidden=host.querySelector('[data-automatic]').hidden=!x.Linked
+   host.querySelector('[data-automatic]').hidden=!x.Linked
    for(const c of servers.sort((a,b)=>a.Priority-b.Priority)){
     const b=document.createElement('button')
     b.type='button'
-    const cap=x.Capacity?.find(v=>v.Address===c.Address)
-    for(const text of [c.Name||c.Address,c.Name&&c.Address,(c.Disabled?'Disabled':'Enabled')+' · Priority '+c.Priority,cap&&(cap.Parallel?cap.FreeSlots+' / '+cap.Parallel+' slots free · '+cap.Running+' running · '+cap.Waiting+' waiting '+(cap.Reason||''):cap.Reason)]){
+    for(const text of [c.Name||c.Address,c.Name&&c.Address,(c.Disabled?'Disabled':'Enabled')+' · Priority '+c.Priority]){
      if(!text)continue
      const el=document.createElement(b.childElementCount?'small':'b')
      el.textContent=text;b.append(el)
     }
     b.onclick=()=>editor(c,servers.length)
-    rows.append(b)
+    add.before(b)
    }
-   if(servers.length<8){
-    const add=document.createElement('button')
-    add.type='button';add.className='arrAdd';add.innerHTML='<strong>＋</strong>Add remote transcoder connection'
-    add.onclick=()=>editor({},servers.length)
-    rows.append(add)
-   }
-   const enabled=servers.filter(c=>!c.Disabled).length
-   note.textContent=!x.Linked?'Add a server to start transcoding.':(x.Paused?'Queue paused · ':'')+enabled+' enabled · BrokkrMedia controls parallel jobs and queues remaining requests.'
    return true
-  }catch(e){note.textContent=e.message;return false}
+  }catch(e){note.hidden=false;note.textContent=e.message;return false}
  }
  await refresh()
  function editor(c,count){

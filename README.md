@@ -9,7 +9,7 @@ PodArr is a self-hosted library for audio and video podcasts. Find a show, subsc
 3. Run `docker compose up -d --build` and open [PodArr](http://127.0.0.1:8787).
 4. Sign in as `admin`, search for a podcast or paste its feed URL, then select **Add to library**.
 
-Video conversion is optional. To pair [BrokkrMedia](https://github.com/kladhest-se/BrokkrMedia), open **Settings → Transcoding**.
+Video conversion is optional. To pair [BrokkrMedia](https://github.com/kladhest-se/BrokkrMedia), open **Settings → Remote Transcoding**.
 
 [Local and Synology setup](SETUP.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
 
@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0049-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0050-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0049-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0050-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -45,11 +45,11 @@ In **Settings → Connections**, choose **Add connection → Plex → Sign in wi
 
 Automatic refresh matches the most specific Plex folder for each podcast type. If mount paths differ, PodArr looks for a unique Audio Podcasts or Video Podcasts library of the right type. Use Test to check both routes. Set individual audio or video overrides if needed. Existing manual selections take precedence.
 
-For optional conversions, open the app over HTTPS and choose **Settings → Transcoding → Add remote transcoder connection**. Enter the worker HTTPS address, select **Connect with BrokkrMedia**, and approve the displayed app address in the dashboard. Return to the app and select **Test and save**.
+For optional conversions, open the app over HTTPS and choose **Settings → Remote Transcoding → Add connection**. Enter the worker HTTPS address, select **Connect with BrokkrMedia**, and approve the displayed app address in the dashboard. Return to the app and select **Test and save**.
 
 ### Multiple BrokkrMedia workers
 
-Add up to eight servers. Give each a name, HTTPS address, pairing code and media root. Each server needs access to the same source files. Pause the conversion queue before editing an active pool. Select **Check capacity** to see running jobs, queued jobs and free slots.
+Add a connection for each server. Give each a name, HTTPS address, pairing code and media root. Each server needs access to the same source files. Pause the conversion queue before editing an active pool. Open the conversion queue from Activity → Queue.
 
 Set parallel jobs on each BrokkrMedia server. With one enabled server the app submits directly to its queue. With multiple servers, the app checks capacity and prioritizes available servers by priority (1 first, 100 last). Equal priorities favor more free slots, then fewer waiting jobs. If all are busy, a reachable server queues the request. The app retries waiting jobs on that server to keep their position. Running jobs stay on the original server. Disabling a server stops new submissions without cancelling running jobs.
 
@@ -69,7 +69,7 @@ In Media Management, use Edit naming separately for audio and video podcasts. En
 
 Open Settings → Connections and select the saved Plex or Jellyfin connection. Plex loads the available libraries from the saved server. Use Refresh libraries to retry. Library scans require permission on the server. Under Playback sync, use Find libraries, select a library and compare files before enabling sync.
 
-In Settings → Transcoding, add a remote transcoder connection. Set Media root to the parent of the mapped library folders. For a file under `/media/tv`, use `/media` and map `tv` on the worker. Leave Shared base directory empty for HTTPS delivery. For shared delivery enter the client path to the worker’s `BaseDir`. The app uses `finished/podarr` within it. Test and save verifies that both devices see the same output directory. Previously configured output folders remain usable.
+In Settings → Remote Transcoding, add a remote transcoder connection. Set Media root to the parent of the mapped library folders. For a file under `/media/tv`, use `/media` and map `tv` on the worker. Leave Shared base directory empty for HTTPS delivery. For shared delivery enter the client path to the worker’s `BaseDir`. The app uses `finished/podarr` within it. Test and save verifies that both devices see the same output directory. Previously configured output folders remain usable.
 
 ## YouTube pacing
 
