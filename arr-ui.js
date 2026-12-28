@@ -1160,7 +1160,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <label>Name<input maxlength="80" placeholder="Living room server"></label>
   <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
   <label>Client API key<input type="password" autocomplete="new-password" placeholder="Paste the key from BrokkrMedia"></label>
-  <p>In BrokkrMedia, open Clients and choose Create client for podarr. Existing manual pairing codes also work.</p>
+  <p>In BrokkrMedia, open Clients and choose Add client. Copy the API key and save the client. Existing manual pairing codes also work.</p>
   <h3>Storage</h3>
   <label>Media root on this device<input type="text" placeholder="/media"></label>
   <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
@@ -1179,14 +1179,19 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   if(c.Address)pair.placeholder='Paired · leave blank to keep'
   const note=d.querySelector('[role=status]')
 
-  const suffix='/finished/podarr'
+  const savedID=c.ClientID||'podarr'
+  const suffix='/finished/'+savedID
+  const destination=()=>{
+   const id=pair.value.trim().split('.')[0]||savedID
+   return '/finished/'+(/^[a-z][a-z0-9_-]{0,62}$/.test(id)?id:savedID)
+  }
   let legacy=''
-  const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+suffix:''
+  const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+destination():''
   function previewStorage(){
    const path=outputPath()
    d.querySelector('[data-layout]').textContent=!path?'Results return over HTTPS. For shared delivery, enter this device’s path to the worker’s base directory.':path===legacy?'Using your existing output folder. To migrate, replace it with the shared base directory.':'The worker creates queue, working and finished folders. Results arrive in '+path
   }
-  finished.oninput=previewStorage
+  pair.oninput=finished.oninput=previewStorage
   previewStorage()
   const path=c.Finished||''
   legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path

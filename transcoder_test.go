@@ -29,6 +29,10 @@ func TestTranscoderSwapRollback(t *testing.T) {
 	}
 }
 func TestArrTLS(t *testing.T) {
+	workerID := arrName
+	if os.Getenv("GENERIC_CLIENT_TEST") != "" {
+		workerID = "client-00112233445566778899aabbccddeeff"
+	}
 	bin := os.Getenv("ARR_TEST_BIN")
 	if bin == "" {
 		t.Skip("Set ARR_TEST_BIN to run worker integration")
@@ -47,8 +51,8 @@ func TestArrTLS(t *testing.T) {
 	if os.Getenv("SHARED_TEST") != "" {
 		run("webcert")
 	}
-	wrong := run("pair", arrName)
-	code := run("pair", arrName)
+	wrong := run("pair", workerID)
+	code := run("pair", workerID)
 	l, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
@@ -58,9 +62,9 @@ func TestArrTLS(t *testing.T) {
 	base := filepath.Join(dir, "share")
 	os.Mkdir(base, 0700)
 	workspace := filepath.Join(dir, "workspace")
-	finished := filepath.Join(workspace, "finished", arrName)
+	finished := filepath.Join(workspace, "finished", workerID)
 	os.Mkdir(workspace, 0700)
-	config, _ := json.Marshal(map[string]any{"BaseDir": workspace, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{arrName: map[string]string{"share": base}}})
+	config, _ := json.Marshal(map[string]any{"BaseDir": workspace, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{workerID: map[string]string{"share": base}}})
 	os.WriteFile(filepath.Join(dir, "config.json"), config, 0600)
 	c := exec.Command(bin)
 	c.Dir = dir
@@ -135,7 +139,7 @@ func TestArrTLS(t *testing.T) {
 			return strings.TrimSpace(string(out))
 		}
 		runPaused("init")
-		pausedCode := runPaused("pair", arrName)
+		pausedCode := runPaused("pair", workerID)
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)

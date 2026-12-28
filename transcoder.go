@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ type arrJob struct {
 	Expires               int64
 }
 type arrConfig struct {
+	ClientID string `json:",omitempty"`
 	Name     string
 	Priority int
 	Disabled bool
@@ -88,11 +90,20 @@ type arrResponse struct {
 	Height, Percent       int
 }
 
+var workerClientID = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
+
+func (c arrConfig) clientID() string {
+	parts := strings.Split(c.Pair, ".")
+	if len(parts) != 3 || !workerClientID.MatchString(parts[0]) || len(parts[2]) < 32 {
+		return ""
+	}
+	return parts[0]
+}
 func (c arrConfig) client() (*http.Client, string, error) {
 	u, e := url.Parse(c.Address)
 	parts := strings.Split(c.Pair, ".")
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || parts[0] != arrName || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
-		return nil, "", errors.New("Check HTTPS URL, media root and app-specific API key")
+	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || !workerClientID.MatchString(parts[0]) || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
+		return nil, "", errors.New("Check HTTPS URL, media root and client API key")
 	}
 	der, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {
@@ -146,8 +157,8 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		return fail("Invalid server URL")
 	}
 
-	req.Header.Set("X-Transcode-Client", arrName)
-	req.Header.Set("X-Arr-Client", arrName) // Legacy worker
+	req.Header.Set("X-Transcode-Client", c.clientID())
+	req.Header.Set("X-Arr-Client", c.clientID()) // Legacy worker
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	r, e := client.Do(req)
@@ -457,6 +468,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			return
 		}
 		cfg.Address = strings.TrimRight(strings.TrimSpace(cfg.Address), "/")
+		cfg.ClientID = ""
 		cfg.Pair = strings.TrimSpace(cfg.Pair)
 		if c.Certificate != "" {
 			if q.pending == "" || q.origin != cfg.Address || time.Now().After(q.deadline) || c.Digest != fmt.Sprintf("%x", sha256.Sum256([]byte(q.pending))) {
@@ -602,12 +614,14 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		a.startConversionLoopLocked()
 	}
 	cfg := q.Config
+	cfg.ClientID = cfg.clientID()
 	cfg.Pair = ""
 	var addresses []string
 	var servers []arrConfig
 	if q.Config.Pair != "" {
 		servers = append([]arrConfig{q.Config}, q.Pool...)
 		for i := range servers {
+			servers[i].ClientID = servers[i].clientID()
 			servers[i].Pair = ""
 			servers[i].Priority = servers[i].rank()
 		}

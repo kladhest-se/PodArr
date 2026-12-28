@@ -41,7 +41,7 @@ func (c arrConfig) capacity(ctx context.Context, j arrJob) workerStatus {
 	if err != nil {
 		return bad
 	}
-	req.Header.Set("X-Transcode-Client", arrName)
+	req.Header.Set("X-Transcode-Client", c.clientID())
 	req.Header.Set("Authorization", "Bearer "+key)
 	r, err := client.Do(req)
 	if err != nil {
