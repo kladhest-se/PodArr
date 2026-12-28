@@ -443,3 +443,40 @@ dialog.arrConversions{position:fixed;inset:0;margin:auto;box-sizing:border-box;w
 .arrJobs>div{overflow-wrap:anywhere}
 .arrJobs button{margin-right:8px}
 .arrConversions [role=status]{color:#79e3ee}
+
+#main .arrServers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:14px;align-items:stretch}
+#main .arrServers>button,.arrChoices button{border:1px solid #435161;min-height:108px;padding:18px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;white-space:normal;text-align:left;border-radius:12px}
+#main .arrServers>button[hidden]{display:none}
+#main .arrServers>button:hover,.arrChoices button:hover{border-color:var(--arr-accent)}
+#main .arrServers>button.arrAdd{border-style:dashed;background:transparent;align-items:center;color:var(--arr-accent)}
+#main .arrAdd strong{font-size:24px;line-height:1}
+dialog.settingsEditor[open]{position:fixed;inset:0 0 0 auto;margin:0;width:min(460px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;padding:24px;overflow:auto;box-sizing:border-box}
+.arrChoices{display:grid;gap:10px;margin-top:18px}
+.arrChoices button{min-height:52px;width:100%}
+.arrChoices button:disabled{opacity:.55}
+.settingsEditor label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:20px 0}
+#main .mediaAccess{display:grid;gap:4px;padding-block:8px}
+#main .mediaAccess .modeRow>label,#main .mediaAccess .modeRow>.setting{display:grid;grid-template-columns:1fr minmax(0,48%);align-items:center;gap:12px;min-height:58px;margin:0;padding:10px 12px;color:inherit;border-bottom:1px solid #8497ac30}
+#main .mediaAccess input[type=text]{min-width:0;width:100%}
+#main .mediaAccess input[type=checkbox]{justify-self:end}
+#main .mediaAccess .settingValue{display:flex;justify-content:flex-end;min-width:0}
+#main .mediaAccess code{white-space:pre-wrap;display:block;padding:12px;color:var(--arr-accent);background:#09111c26;border-radius:8px}
+#main .mediaAccess p{margin:8px 12px;color:var(--arr-muted);font-size:14px}
+#main .mediaAccess .resetOne{justify-self:end;margin:0 10px 5px}
+@media(max-width:540px){#main .mediaAccess .modeRow>label,#main .mediaAccess .modeRow>.setting{grid-template-columns:1fr}#main .mediaAccess input[type=checkbox]{grid-column:2;grid-row:1}}
+
+#main .modeRow{display:grid;grid-template-columns:minmax(0,1fr) 78px;align-items:center}
+#main .mediaAccess .modeRow .resetOne{margin:0;justify-self:center}
+#main #dash .controls .mediaAccess .modeRow>label{padding:10px 12px;color:inherit}
+#main .mediaAccess .modeRow .nonDefault{box-shadow:inset 3px 0 var(--arr-accent)}
+#main #sourceCards button.tile{display:block}
+#main #sourceCards button.tile p{margin:8px 0}
+#main #sourceCards button.tile .eventTag{display:inline-block;margin:2px}
+@media(max-width:540px){#main .modeRow{grid-template-columns:minmax(0,1fr) auto}}
+#main .mediaAccess .modeRow input[type=checkbox]{flex:none;min-width:34px}
+#main .mediaAccess .modeRow input[type=checkbox]::before,#main .mediaAccess .modeRow input[type=checkbox]::after{content:none}
+#main .mediaAccess .modeRow input[type=text]{box-sizing:border-box}
+#main :is(#controls,#dash) .mediaAccess .modeRow input[type=checkbox]{background:#738196;padding:3px;border:0;width:38px;height:22px;appearance:none}
+#main :is(#controls,#dash) .mediaAccess .modeRow input[type=checkbox]:checked{background:#087f92}
+#main :is(#controls,#dash) .mediaAccess .modeRow input[type=checkbox]::before{content:'';display:block;width:16px;height:16px;border-radius:50%;background:white}
+#main :is(#controls,#dash) .mediaAccess .modeRow input[type=checkbox]:checked::before{transform:translateX(16px)}

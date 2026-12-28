@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0041-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0042-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0041-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0042-broadwellnk.spk.sha256)
 ```
 
 Back up your configuration and database, then select the SPK in **DSM → Package Center → Manual Install**. For upgrades, increment the build number in `synology/INFO` and keep the filename in `build-spk.sh` in sync. Renaming the file alone does not change the package version.
@@ -54,3 +54,9 @@ All workers in a pool need the capacity API and access to the same source files.
 PodArr writes show names to Artist and Album Artist, uses the show name plus publication year for Album when dated, and uses the episode title for Title. Tagging original MP3 and M4A downloads does not require artwork. The audio is copied without re-encoding. If tagging fails on an original download, PodArr keeps the source file.
 
 Back up your media before using **Settings → Metadata → Repair audio tags**. The repair checks all managed MP3 and M4A downloads. It skips matching tags, ignores unmanaged files and reports changed or unavailable files. It can replace custom tags. PodArr checks the new tags and compares audio packet hashes before replacing a file. After completion, scan the audio library in Plex and refresh its metadata.
+
+### Services and media permissions
+
+In Settings → Services, choose Add service to include a directory. Apply your edits and select Save changes. Disabling a service excludes it from All directories searches. Direct searches and pasted links remain available. Podcast Index requires credentials on the server.
+
+In Media Management, use Edit naming separately for audio and video podcasts. Enable Set permissions to apply octal modes to new folders and downloads. Folder mode 775 gives files mode 664 when file mode is empty. Owner and group accept names or numeric IDs. Leave them blank to keep current ownership. DSM can reject ownership changes by the package account.

@@ -20,6 +20,9 @@ type LibrarySettings struct {
 	Monitor, Seasons           bool
 }
 type Settings struct {
+	SetPermissions, NoYouTube                                bool
+	FolderMode, FileMode, MediaUser, MediaGroup              string
+	AddedServices                                            map[string]bool
 	BackupKeep                                               int
 	PeakRate, PeakStart, PeakEnd                             int
 	Bitrate, PlayedDays, ExpireDays, ShowLimitMB             int
@@ -49,7 +52,7 @@ func (a *App) defaults() Settings {
 	lib := func(k string) LibrarySettings {
 		return LibrarySettings{Monitor: true, Root: filepath.Join(base, k), Season: "Season {season}", Folder: "{show} [{id}]", File: "{title} [{id}]", Parallel: 1}
 	}
-	return Settings{Name: "PodArr", Country: "SE", Home: "Audio", Minutes: 60, Audio: lib("Audio"), Video: lib("Video")}
+	return Settings{FolderMode: "775", Name: "PodArr", Country: "SE", Home: "Audio", Minutes: 60, Audio: lib("Audio"), Video: lib("Video")}
 }
 func (a *App) loadSettings() error {
 	a.prefs = a.defaults()
@@ -59,6 +62,8 @@ func (a *App) loadSettings() error {
 	var b []byte
 	e := a.db.QueryRow("SELECT data FROM settings WHERE id=1").Scan(&b)
 	if e == sql.ErrNoRows {
+		key, secret := indexKeys()
+		a.prefs.NoIndex = key == "" || secret == ""
 		return nil
 	}
 	if e != nil {
@@ -256,6 +261,11 @@ func (a *App) chooseFile(c *Channel, v Episode) string {
 	return name
 }
 func (s Settings) validate() error {
+	if s.SetPermissions {
+		if _, _, err := s.mediaMode(); err != nil {
+			return err
+		}
+	}
 	if s.BackupKeep < 0 || s.BackupKeep > 365 {
 		return errors.New("Choose 0–365 daily backups")
 	}

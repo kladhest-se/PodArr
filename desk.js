@@ -394,13 +394,18 @@ const desk=(()=>{
   for(const el of host.querySelectorAll(pod?'[data-key]':'input[name],select[name]')){
    const name=pod?el.dataset.key:el.name
    const value=name.split('.').reduce((x,k)=>x?.[k],defaults)
-   if(!['number','string','boolean'].includes(typeof value)||el.type==='password'||el.disabled||el.readOnly||el.type==='hidden')continue
+   if(!['number','string','boolean'].includes(typeof value)||el.type==='password'||(el.disabled&&!el.closest('.mediaAccess'))||el.readOnly||el.type==='hidden')continue
    if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===String(value)))continue
    const val=()=>el.type==='checkbox'?el.checked:el.value
    const label=el.closest('label,.setting')||el
    const reset=document.createElement('button')
    reset.type='button';reset.className='resetOne';reset.textContent='↶ Reset';reset.title='Reset '+name
-   label.after(reset)
+   if(label.closest('.mediaAccess')){
+    const row=document.createElement('div')
+    row.className='modeRow'
+    label.before(row)
+    row.append(label,reset)
+   }else label.after(reset)
    const mark=()=>{reset.hidden=String(val())===String(value);label.classList.toggle('nonDefault',!reset.hidden)}
    mark();el.addEventListener('input',mark)
    fields.push(()=>{if(el.type==='checkbox')el.checked=value;else el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))})

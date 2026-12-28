@@ -779,7 +779,7 @@ function libraryHub({pod,root,drawer,source,tracks,read,write}){
   }catch(err){body.textContent=err.message}
  }
  function guide(step=0){
-  const steps=[['Library folders','Choose where to store downloads.','Media Management',()=>setup()],['Sources','Review your preferred sources.','Sources',()=>dashboard('Providers')],['Downloads','New titles default to Future monitoring. Review download preferences here.','Downloads',()=>dashboard('Downloads')],['Plex and Jellyfin','Optional. Connect a server to refresh your library and sync playback.','Connections',()=>preferences('links')]]
+  const steps=[['Library folders','Choose where to store downloads.','Media Management',()=>setup()],['Services','Review your preferred services.','Services',()=>dashboard('Providers')],['Downloads','New titles default to Future monitoring. Review download preferences here.','Downloads',()=>dashboard('Downloads')],['Plex and Jellyfin','Optional. Connect a server to refresh your library and sync playback.','Connections',()=>preferences('links')]]
   document.getElementById('resumeSetup')?.remove()
   const [title,desc,page,open]=steps[step]
   const d=drawer('Setup · '+(step+1)+' of 4','<h3>'+title+'</h3><p>'+desc+'</p><button data-config>Configure</button> '+(!step?'<button data-probe>Check access</button>':'')+'<p role="status"></p>'+(step?'<button data-back>Back</button> ':'')+'<button class="primary" data-next>'+(step===3?'Finish':'Next')+'</button>')
@@ -1132,7 +1132,10 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  const cards=!queue&&host.querySelector('.arrServers')
  if(cards){
   launch.innerHTML='<b>BrokkrMedia</b><small>Optional video conversion and queue management</small><span>Configure →</span>'
-  cards.append(launch)
+  launch.hidden=true
+  cards.prepend(launch)
+  const q={Op:'linked'}
+  api('transcoder',pod?{Transcoder:q}:q).then(x=>{if(!launch.dataset.edited)launch.hidden=!x.Linked}).catch(()=>{})
  }else host.prepend(launch)
  launch.onclick=()=>{
   const d=document.createElement('dialog')
@@ -1226,6 +1229,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     const x=await api('transcoder',pod?{Transcoder:q}:q)
     if(!d.open||n!==seq)return
     if(initial||Op==='save'||Op==='addWorker'||Op==='disconnect'){
+     if(cards){launch.dataset.edited='1';launch.hidden=!x.Linked}
      approval=null
      addr.value=x.Config.Address;prefix.value=x.Config.Prefix||'/volume1';finished.value=x.Config.Finished||'';auto.checked=x.Config.Auto;pair.value=''
      pair.placeholder=x.Linked?'Paired · leave blank to keep':'Paste this app’s private code'
@@ -1336,4 +1340,34 @@ arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
   if(d.requestClose)d.requestClose()
   else if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close()
  },true)
+}
+
+// Choices use the same drawer in both settings screens.
+function settingsDrawer(title,body){
+ const d=document.createElement('dialog')
+ d.className='side settingsEditor'
+ d.setAttribute('aria-label',title)
+ d.innerHTML='<div class="spread"><h2>'+title+'</h2><button type="button" aria-label="Close">×</button></div>'+body
+ d.querySelector('button').onclick=()=>d.close()
+ d.onclose=()=>d.remove()
+ document.body.append(d)
+ d.showModal()
+ return d
+}
+function settingsPicker(title,items){
+ const d=settingsDrawer(title,'<div class="arrChoices"></div>')
+ for(const [name,open,added] of items){
+  const b=document.createElement('button')
+  b.type='button'
+  b.textContent=name+(added?' · Added':'')
+  b.disabled=added
+  b.onclick=()=>{d.close();open()}
+  d.lastElementChild.append(b)
+ }
+}
+function connectionPicker(host,items){
+ const worker=host.querySelector('[data-conversions]')
+ host.querySelector('[data-add-link]').onclick=()=>settingsPicker('Add connection',[
+  ...items,['BrokkrMedia',()=>worker.click(),!worker.hidden]
+ ])
 }

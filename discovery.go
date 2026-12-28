@@ -231,7 +231,7 @@ func discover(ctx context.Context, q command) ([]podcastHit, error) {
 	}
 	if q.Directory == "All" {
 		dirs = []string{"Featured"}
-		if q.Kind == "Video" || q.Kind == "Both" {
+		if !q.prefs.NoYouTube && (q.Kind == "Video" || q.Kind == "Both") {
 			dirs = append(dirs, "YouTube channels", "YouTube playlists")
 		}
 		if !q.prefs.NoApple {

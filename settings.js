@@ -1,5 +1,5 @@
 let prefs, draft, section='',dirty=false,previewTimer,previewID=0
-const podGroups=[["Library", [["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Sources", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"], ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]], ["Downloads & automation", [["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"], ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]], ["Application", [["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"], ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"], ["Media Servers","Playback sync, file matches and history","M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"], ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"], ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]]]
+const podGroups=[["Library", [["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Services", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"], ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]], ["Downloads & automation", [["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"], ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]], ["Application", [["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"], ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"], ["Media Servers","Playback sync, file matches and history","M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"], ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"], ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]]]
 const sections=podGroups.flatMap(g=>g[1].map(row=>row[0]))
 const kinds=['Audio','Video']
 function applyPrefs(){
@@ -93,7 +93,8 @@ function settingsContent(){
  const sample=k=>'<div class="sample"><small>Example path</small><code id="sample'+k+'"></code></div>'
  const both=fn=>kinds.map(k=>group(k+' Podcasts',fn(k))).join('')
  switch(section){
- case 'Media Management':return '<p>Choose one root per media type. Changing a root clears that library and its queue. Files stay in place. Add subscriptions again, then use Import to match files by filename.</p>'+both(k=>`<div class="mediaRoot"><label for="pref-${k}.Root">Root folder</label><div class="rootLine"><input id="pref-${k}.Root" data-key="${k}.Root" value="${esc(draft[k].Root)}" required pattern="/.*"><button data-browse="${k}.Root">Browse…</button><button data-import="${k}">Import</button><button data-names="${k}">Edit naming</button></div>${sample(k)}</div>`)
+ case 'Media Management':return '<p>Choose one root per media type. Changing a root clears that library and its queue. Files stay in place. Add subscriptions again, then use Import to match files by filename.</p>'+both(k=>`<div class="mediaRoot"><label for="pref-${k}.Root">Root folder</label><div class="rootLine"><input id="pref-${k}.Root" data-key="${k}.Root" value="${esc(draft[k].Root)}" required pattern="/.*"><button data-browse="${k}.Root">Browse…</button><button data-import="${k}">Import</button></div><div class="spread"><b>File naming</b><button type="button" data-names="${k}">Edit naming</button></div>${sample(k)}</div>`)
+ +group('Permissions','<div class="mediaAccess">'+field('SetPermissions','Set permissions')+field('FolderMode','Folder chmod')+field('FileMode','File chmod')+field('MediaUser','Owner (user or UID)')+field('MediaGroup','Group (name or GID)')+'<code id="modePreview"></code><p>Applies to new downloads and new media folders. Leave file mode blank to derive it from folders. Blank ownership fields keep existing values. DSM must allow the change.</p></div>')
  case 'Downloads':return group('Queue',field('Pause','Pause new downloads','Active transfers will finish.')+
  field('Retries','Automatic retries','0–8 attempts, starting at 30 seconds with exponential backoff.')+
  '<details data-advanced><summary>Transfer limits and schedule</summary>'+field('PerHost','Transfers per provider or host','0 uses library limits only.')+
@@ -109,16 +110,13 @@ function settingsContent(){
  field('Convert','Audio format','Keep the source file to avoid re-encoding. MP3 and M4A include episode tags.',[['','Original'],['mp3','MP3'],['m4a','M4A'],['aac','AAC']])+
  field('Bitrate','Bitrate','Applies only when converting audio.',[0,64,96,128,160,192,256,320].map(n=>[n,n?n+' kbps':'Default (160 kbps)'])))+
  group('Video podcasts',field('Height','Maximum resolution','YouTube and Vimeo prefer H.264 and AAC in MP4 for Plex and Apple TV. RSS downloads keep the original file.',arrUI.resolutions()))
- case 'Sources':return group('Discovery defaults',field('Country','Apple Podcasts region','Used for searches and charts.',options('country'))+field('Language','Feed language','Prefer matching directory results and keep shows with unknown language.',options('language')))+group('All directories', '<p class="muted">Choose which services receive searches from All directories. Direct searches and pasted links remain available.</p>'+[['NoApple','Apple Podcasts'],['NoSR','Sveriges Radio'],['NoGPodder','gPodder'],['NoIndex','Podcast Index']].map(([key,title])=>field(key,'Exclude '+title,key==='NoIndex'?'Requires configured API credentials.':'')).join(''))
+ case 'Services':return '<div class="arrServers" id="sourceCards"><button type="button" class="arrAdd" id="addService"><strong>＋</strong>Add service</button></div><p>Enabled services participate in All directories searches. Direct searches and pasted links remain available.</p>'+group('Discovery defaults',field('Country','Apple Podcasts region','Used for searches and charts.',options('country'))+field('Language','Feed language','Prefer matching directory results and keep shows with unknown language.',options('language')))
  case 'Automation':return group('Database',field('DailyBackup','Daily backup','Save one database snapshot per day while running. ')+field('BackupKeep','Daily backups to keep','0 keeps all. Only scheduled snapshots are rotated.'))+group('Automatic cleanup', '<p>These settings delete managed downloads across both libraries. Zero disables a limit. The newest files take priority.</p>'+field('ExpireDays','Days since download','Remove downloads older than this many days.')+field('ShowLimitMB','MiB per podcast','Files larger than the limit can be removed immediately.')+field('RemovePlayed','Remove played episodes','Includes episodes marked played manually.')+field('PlayedDays','Days to keep after playback','Requires Remove played episodes. Zero allows immediate cleanup. Other limits still apply.'))+group('Connections','<p>Configure Plex, Jellyfin, Discord, Telegram, ntfy and webhooks in connect.json in the data folder. For Plex, set Plex to the server URL, PlexSection to the library number as a string and PlexToken to the server token. For separate libraries use PlexAudioSection and PlexVideoSection with the base URL. A full refresh URL targets one section. Credentials stay on the server. Check History for failures.</p>')
  case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Add show artwork to MP3 and M4A episodes. PodArr writes text tags independently of this setting.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))+
  group('Audio metadata','<p>Repair artist, album artist, album and episode titles in managed MP3 and M4A downloads. PodArr uses the show name as artist and groups albums by year. The audio is copied without re-encoding.</p><button type="button" id="repairAudio">Repair audio tags</button><p role="status" id="tagReport"></p>')
  case 'General':return group('Server',field('Name','Instance name','Shown in the header and browser tab.')+field('Minutes','Refresh interval','Minutes between automatic feed checks, from 5 to 1440.'))
  case 'Media Servers':return '<div class="connectionState" id="linkState"></div><button data-pref-page="Connections">Manage connections</button><div id="mediaServers"></div>'
- case 'Connections':return group('Media servers',`<p>Point your media server at the folders in Media Management. After a successful download, PodArr asks it to refresh the library.</p>
- <div class="connectionState" id="linkState"></div>
- <div class="arrServers">${['Plex','Jellyfin'].map(name=>`<button data-server="${name}"><b>${name}</b><small>${name==='Plex'?'Refresh specific audio and video libraries':'Refresh the server library after downloads'}</small><span>Configure →</span></button>`).join('')}</div>
- <button data-tool="connections">Test saved connections</button>`)+group('Notifications','<p>Configure Discord, Telegram, ntfy or a webhook in connect.json. The media server controls preserve these settings.</p>')
+ case 'Connections':return '<h3>Connections</h3><div class="arrServers"><button type="button" class="arrAdd" data-add-link><strong>＋</strong>Add connection</button></div><button data-tool="connections">Test saved connections</button>'+group('Notifications','<p>Configure Discord, Telegram, ntfy or a webhook in connect.json.</p>')
  case 'Security':return webAccessPanel(group)+group('Access & API','<div class="connectionState" id="linkState"></div>'+desk.apiCopy()+control('token','Create or replace API key')+control('disable','Revoke API key'))
  case 'Appearance':return group('This browser',desk.densityControl())+group('Interface',field('Home','Start page','', ['Home','Library','Audio','Video','Queue','Downloads','Wanted','Calendar','Listen'].map(x=>[x,kinds.includes(x)?x+' Podcasts':x]))+field('Compact','Compact episode rows'))
  }
@@ -136,8 +134,17 @@ function settingsPage(){
  $('controls').querySelectorAll('[data-pref-page]').forEach(b=>b.onclick=()=>openSection(b.dataset.prefPage))
  updateConnectionStatus()
  if(section==='Media Servers'){tubeMetaPanel($('mediaServers'),'YouTube video podcasts and playlists');desk.mediaServers($('mediaServers'))}
- for(const b of $('controls').querySelectorAll('[data-server]'))b.onclick=()=>editServer(b.dataset.server).catch(err=>notify(err.message,'error'))
- if(section==='Connections')arrUI.conversions($('controls'),true)
+ if(section==='Connections')podConnections($('controls'))
+ if(section==='Services')podServices()
+ if(section==='Media Management'){
+ const access=$('controls').querySelector('.mediaAccess')
+ const preview=()=>{
+ const [on,folder,file,user,group]=access.querySelectorAll('input')
+ for(const field of [folder,file,user,group])field.disabled=!on.checked
+ $('modePreview').textContent=/^7[0-7]{2}$/.test(folder.value)&&(!file.value||/^[67][0-7]{2}$/.test(file.value))?'Folder  '+folder.value+'    File  '+(file.value||(parseInt(folder.value,8)&0o666).toString(8)):'Use three octal digits starting with 7 for folders and 6 or 7 for files.'
+ }
+ access.addEventListener('input',preview);preview()
+ }
  const settingsHost=$('controls')
  const repair=$('repairAudio'),report=$('tagReport')
  if(repair){
@@ -277,7 +284,7 @@ async function editServer(name){
     return
    }
    dialog.close()
-   updateConnectionStatus()
+   settingsPage()
    notify(name+(Operation==='remove'?' disconnected':' saved'))
   }catch(err){result.textContent=err.message}
   finally{actions.forEach(b=>b.disabled=false)}
@@ -303,3 +310,49 @@ document.addEventListener('click',async e=>{
  location.reload()
  }catch(err){notify(err.message,'error')}
 })
+
+async function podConnections(host){
+ arrUI.conversions(host,true)
+ const names=['Plex','Jellyfin']
+ const edit=k=>editServer(k).catch(err=>notify(err.message,'error'))
+ try{
+ const state=await api('linkState')
+ if(!host.isConnected)return
+ for(const name of names.filter(k=>state[k])){
+ const b=document.createElement('button')
+ b.type='button'
+ b.dataset.server=name
+ b.innerHTML='<b>'+name+'</b><span>● Configured</span>'
+ b.onclick=()=>edit(name)
+ host.querySelector('[data-add-link]').before(b)
+ }
+ connectionPicker(host,names.filter(k=>!state[k]).map(k=>[k,()=>edit(k)]))
+ }catch(err){notify(err.message,'error');connectionPicker(host,[])}
+}
+function podServices(){
+ const choices=[]
+ for(const [key,name] of [['NoApple','Apple Podcasts'],['NoSR','Sveriges Radio'],['NoGPodder','gPodder'],['NoIndex','Podcast Index'],['NoYouTube','YouTube']]){
+ const added=draft.AddedServices?.[key]??!draft[key]
+ function edit(){
+ const d=settingsDrawer((added?'Edit':'Add')+' service · '+name,
+ '<label>Include in All directories<input type="checkbox" '+(!added||!draft[key]?'checked':'')+'></label>'+
+ (key==='NoIndex'?'<p>Podcast Index needs API credentials on the server.</p>':'')+
+ '<div class="actions">'+(added?'<button data-remove>Remove service</button>':'')+'<button class="primary" data-apply>Apply</button></div><p>Save changes in Settings to keep these edits.</p>')
+ function apply(include){
+ setValue('AddedServices',{...draft.AddedServices,[key]:include})
+ setValue(key,!include||!d.querySelector('input').checked)
+ d.close();settingsPage()
+ }
+ d.querySelector('[data-apply]').onclick=()=>apply(true)
+ if(added)d.querySelector('[data-remove]').onclick=()=>apply(false)
+ }
+ choices.push([name,edit,added])
+ if(!added)continue
+ const b=document.createElement('button')
+ b.type='button'
+ b.innerHTML='<b>'+name+'</b><span>'+(draft[key]?'○ Disabled':'● Enabled')+'</span>'
+ b.onclick=edit
+ $('addService').before(b)
+ }
+ $('addService').onclick=()=>settingsPicker('Add service',choices)
+}

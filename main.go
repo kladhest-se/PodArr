@@ -368,6 +368,22 @@ func (a *App) download(id string, v Episode) error {
 		body = r.Body
 		length = r.ContentLength
 	}
+	if opts.SetPermissions {
+		var missing []string
+		for dir := filepath.Dir(v.File); dir != "." && filepath.IsLocal(dir); dir = filepath.Dir(dir) {
+			if _, err := root.Lstat(dir); !os.IsNotExist(err) {
+				break
+			}
+			missing = append(missing, dir)
+		}
+		for i := len(missing) - 1; i >= 0; i-- {
+			if err := root.Mkdir(missing[i], 0755); err == nil {
+				a.applyMediaMode(opts, root, missing[i])
+			} else if !os.IsExist(err) {
+				return err
+			}
+		}
+	}
 	if e := root.MkdirAll(filepath.Dir(v.File), 0755); e != nil {
 		return e
 	}
@@ -516,6 +532,7 @@ func (a *App) finishTransfer(id string, v Episode, started time.Time, err error)
 		ep.Hold = false
 		ep.ResumePending = false
 		if r, e := a.channelRoot(a.find(id).Base); e == nil {
+			a.applyMediaMode(a.prefs, r, ep.File)
 			if a.prefs.Sidecars {
 				sidecar(r, a.find(id), ep)
 			}
