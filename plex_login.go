@@ -96,7 +96,7 @@ func (a *App) plexAuth(ctx context.Context, start bool, session string) (any, er
 	login.servers = map[string]string{}
 	var servers []map[string]string
 	for _, d := range devices {
-		if !d.Owned || !strings.Contains(d.Provides, "server") || d.AccessToken == "" {
+		if !strings.Contains(d.Provides, "server") || d.AccessToken == "" {
 			continue
 		}
 		for _, conn := range d.Connections {
@@ -106,15 +106,19 @@ func (a *App) plexAuth(ctx context.Context, start bool, session string) (any, er
 			}
 			addr := "https://" + u.Host
 			login.servers[addr] = d.AccessToken
-			label := d.Name + " · Remote"
+			name := d.Name
+			if !d.Owned {
+				name += " (shared)"
+			}
+			label := name + " · Remote"
 			if conn.Local {
-				label = d.Name + " · Local"
+				label = name + " · Local"
 			}
 			servers = append(servers, map[string]string{"URL": addr, "Name": label})
 		}
 	}
 	if len(servers) == 0 {
-		return nil, errors.New("No owned Plex servers with secure connections found. Check Plex server settings.")
+		return nil, errors.New("No accessible Plex servers with secure connections found. Check Plex server settings.")
 	}
 	a.Lock()
 	defer a.Unlock()

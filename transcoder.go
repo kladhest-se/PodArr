@@ -70,7 +70,7 @@ func (c arrConfig) client() (*http.Client, string, error) {
 	u, e := url.Parse(c.Address)
 	parts := strings.Split(c.Pair, ".")
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || parts[0] != arrName || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
-		return nil, "", errors.New("Check HTTPS URL, media prefix and app-specific pairing code")
+		return nil, "", errors.New("Check HTTPS URL, media root and app-specific pairing code")
 	}
 	der, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {
@@ -95,12 +95,12 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	rel, _ := filepath.Rel(c.Prefix, filepath.Join(j.Base, j.Path))
 	share, path, _ := strings.Cut(rel, "/")
 	if j.Op != "test" && (!filepath.IsLocal(rel) || path == "") {
-		return fail("File outside configured NAS prefix")
+		return fail("File outside the configured media root")
 	}
 	probe := ""
 	if c.Finished != "" && j.Op == "test" {
 		if !filepath.IsAbs(c.Finished) {
-			return fail("Use an absolute NAS finished folder")
+			return fail("Use an fully qualified output path")
 		}
 		folder, err := os.OpenRoot(c.Finished)
 		if err != nil {

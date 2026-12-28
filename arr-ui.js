@@ -176,7 +176,7 @@ function libraryReview({pod,source,tracks,drawer,read,write,played,position,artw
  <div data-rows></div></div>`
  const d=page||drawer('Library review',html)
  if(page)page.innerHTML=html
- const $=s=>d.querySelector(s),btn=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+ const $=s=>d.querySelector(s),btn=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b}
  const filter=$('select'),search=$('input'),saved=read('collections',[])
  const fmt=n=>n>=2**30?(n/2**30).toFixed(2)+' GiB':Math.ceil(n/2**20)+' MiB'
  const seen=new Map(),files=[],roots=new Set()
@@ -205,9 +205,16 @@ function libraryReview({pod,source,tracks,drawer,read,write,played,position,artw
  }).sort((a,b)=>b.bytes-a.bytes)
  if(page){
   const section=$('.audit details')
-  section.open=true;section.className='mediaServer'
-  $('.audit').replaceChildren(section)
-  section.querySelector('summary').textContent='Playback sync'
+  section.querySelector('summary').replaceWith(Object.assign(document.createElement('h3'),{textContent:'Playback sync'}))
+  const block=document.createElement('div')
+  block.className='mediaServer'
+  block.append(...section.childNodes)
+  $('.audit').replaceChildren(block)
+  const override=block.querySelector('[data-override]')
+  override.querySelector('summary').remove()
+  override.replaceWith(...override.childNodes)
+  block.querySelectorAll('button').forEach(b=>b.type='button')
+  block.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()})
  }else{
  const duplicates=new Map(),duplicateShows=new Set()
  for(const f of files){
@@ -250,12 +257,16 @@ function libraryReview({pod,source,tracks,drawer,read,write,played,position,artw
  search.oninput=filter.onchange=paint;paint();collections()
  $('[type=range]').oninput=e=>{write('poster',+e.target.value);document.body.style.setProperty('--review-size',e.target.value+'px');document.body.classList.add('sized')}
  }
- const server=$('details select'),lib=$('[data-lib]'),user=$('[data-user]'),local=$('[data-root]'),map=$('[data-map]'),note=$('[data-note]'),out=$('[data-files]'),sync=$('[data-sync]'),fields=$('fieldset')
+ const server=$('[aria-label="Media server"]'),lib=$('[data-lib]'),user=$('[data-user]'),local=$('[data-root]'),map=$('[data-map]'),note=$('[data-note]'),out=$('[data-files]'),sync=$('[data-sync]'),fields=$('fieldset')
  const query=Index=>pod?api('mediaIndex',{Index}):api('media-index',Index)
  const norm=s=>s.replaceAll('\\','/').replace(/\/+/g,'/').replace(/\/$/,'')
  let data,epoch=0
  function clear(){epoch++;sync.hidden=true;$('[data-options]').hidden=true;out.replaceChildren();note.textContent='';fields.disabled=false}
  function reset(){clear();fields.hidden=true}
+ if(page?.dataset.provider){
+  server.value=page.dataset.provider
+  server.hidden=true
+ }
  server.onchange=reset
  for(const root of roots)local.add(new Option(root))
  const syncHost=$('[data-mappings]'),syncMsg=$('[data-report]'),enabler=$('[data-enable]')
@@ -308,6 +319,7 @@ function libraryReview({pod,source,tracks,drawer,read,write,played,position,artw
   search.oninput=()=>paintRows();paintRows();el.append(search,list)
  }
  function showMappings(list){
+  if(page?.dataset.provider)list=(list||[]).filter(x=>x.Query.Server===server.value)
   syncHost.replaceChildren()
   if(!list?.length)syncHost.textContent='No libraries connected for playback sync.'
   for(const entry of list||[]){
@@ -389,7 +401,7 @@ function libraryReview({pod,source,tracks,drawer,read,write,played,position,artw
   $('#remotePaths').replaceChildren(...paths.map(p=>new Option(p,p)))
   local.parentElement.hidden=roots.size===1
   map.value='';map.placeholder=local.value
-  $('[data-override]').open=false
+  if(!page)$('[data-override]').open=false
  }
  lib.onchange=()=>{
   const paths=data.Libraries[lib.selectedIndex]?.Paths||[]
@@ -627,7 +639,7 @@ function libraryHub({pod,root,drawer,source,tracks,read,write}){
      const estimate=count&&used?' · About '+Math.floor(n/(used/count)).toLocaleString()+' more files at the current average size':''
      return '<small>'+esc(path)+' · '+(used/1073741824).toFixed(2)+' GiB tracked · '+(n/1073741824).toFixed(1)+' GiB free'+estimate+'</small>'
     }).join('')
-    node.innerHTML='<h3>Library health</h3>'+capacity+'<div class="actions"><button data-health>Live health</button><button data-audit-disk>Check files</button><button data-to-servers>Media Servers</button></div>'+(warnings.length?'<p class="hubWarning">'+warnings.join(' · ')+'</p>':'')
+    node.innerHTML='<h3>Library health</h3>'+capacity+'<div class="actions"><button data-health>Live health</button><button data-audit-disk>Check files</button><button data-to-servers>Connections</button></div>'+(warnings.length?'<p class="hubWarning">'+warnings.join(' · ')+'</p>':'')
    }else{
     const id=node.dataset.serverTitle,links=(h.Links||[]).filter(l=>l.Show===id)
     node.hidden=!links.length
@@ -725,8 +737,8 @@ function libraryHub({pod,root,drawer,source,tracks,read,write}){
     return
    }
    if(b.hasAttribute('data-to-servers')){
-    if(pod){section='Media Servers';await navigate('Settings')}
-    else {document.querySelector('nav [data-act="Settings"]').click();root.querySelector('[data-act="mediaServers"]')?.click()}
+    if(pod){section='Connections';await navigate('Settings')}
+    else {document.querySelector('nav [data-act="Settings"]').click();root.querySelector('[data-act="links"]')?.click()}
     return
    }
    if(b.hasAttribute('data-skip-times')){
@@ -1001,8 +1013,8 @@ function isYouTubePlaylist(c){
 
 function tubeMetaPanel(host,label){
  const panel=document.createElement('section')
- host.before(panel)
- panel.innerHTML='<h3>TubeMeta · Plex metadata provider</h3><p class="muted"></p><div class="actions"></div><p role="status"></p>'
+ host.append(panel)
+ panel.innerHTML='<h3>Publish metadata to Plex</h3><p class="muted"></p><div class="actions"></div><p role="status"></p>'
  panel.querySelector('p').textContent=label+'. Anyone with the private URL can read this metadata. Use a trusted network and keep the URL private.'
  const controls=panel.querySelector('.actions'),status=panel.querySelector('[role=status]')
  const button=(name,fn)=>{
@@ -1131,7 +1143,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  launch.type='button';launch.dataset.conversions='';launch.textContent='BrokkrMedia · Optional video conversion'
  const cards=!queue&&host.querySelector('.arrServers')
  if(cards){
-  launch.innerHTML='<b>BrokkrMedia</b><small>Optional video conversion and queue management</small><span>Configure →</span>'
+  launch.innerHTML='<b>BrokkrMedia</b><small>Video conversion and worker pool</small><span>Manage →</span>'
   launch.hidden=true
   cards.prepend(launch)
   const q={Op:'linked'}
@@ -1141,26 +1153,38 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   const d=document.createElement('dialog')
   d.className='arrConversions'
   d.setAttribute('aria-label','Video conversions')
-  d.innerHTML=`<div class="spread"><h2>Video conversions</h2><button aria-label="Close">×</button></div>
+  d.innerHTML=`<div class="spread"><h2>BrokkrMedia</h2><button aria-label="Close">×</button></div>
   <p role="status">Connecting…</p>
-  <details><summary>BrokkrMedia connection</summary><p>Optional. Downloads and playback work without a server. Pair for manual conversions or enable automatic conversion below.</p>
+  <h3>Connection</h3>
   <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
   <button type="button" class="primary" data-register>Connect with BrokkrMedia</button>
-  <details><summary>Manual pairing</summary><label>Pairing code<input type="password" autocomplete="new-password" placeholder="Paste this app’s private code"></label></details>
-  <label>NAS media prefix<input type="text" value="/volume1"></label>
-  <label>Finished folder on NAS (optional)<input type="text" placeholder="/volume1/brokkr-finished/podarr"></label>
-  <p>Leave blank to receive files over HTTPS. For shared storage, use the NAS path to this client’s finished folder.</p>
+  <label>Manual pairing code (optional)<input type="password" autocomplete="new-password" placeholder="Paste this app’s private code"></label>
+  <h3>Storage</h3>
+  <label>Media root on this device<input type="text" placeholder="/media"></label>
+  <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
+  <label>Shared base directory (optional)<input type="text" placeholder="/shared/brokkrmedia"></label>
+  <p data-layout></p>
+  <h3>Conversion</h3>
   <label><input type="checkbox"> Convert new video downloads automatically</label>
   <p>Compatible files stay unchanged. Conversions replace the library file and keep a hidden backup for 24 hours. HDR and extra tracks are skipped.</p>
   <div class="actions"><button data-op="test">Test connection</button><button data-op="save" class="primary">Test and save</button><button hidden data-op="addWorker">Add as extra worker</button><button data-op="disconnect">Disconnect all</button></div>
   <div data-pool hidden><h3>Worker pool</h3>
   <p>To add a worker, enter its HTTPS address and pair it above, then choose Add as extra worker. Each worker needs the same media files. Test and save replaces the primary connection.</p>
-  <div data-workers></div><button data-op="capacity">Check capacity</button></div></details>
+  <div data-workers></div><button data-op="capacity">Check capacity</button></div>
   <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
   <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
   <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
   document.body.append(d)
   const [addr,pair,prefix,finished,auto,filter]=d.querySelectorAll('input')
+  const suffix='/finished/podarr'
+  let legacy=''
+  const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+suffix:''
+  function previewStorage(){
+   const path=outputPath()
+   d.querySelector('[data-layout]').textContent=!path?'Results return over HTTPS. For shared delivery, enter this device’s path to the worker’s base directory.':path===legacy?'Using your existing output folder. To migrate, replace it with the shared base directory.':'The worker creates working and finished folders. Results arrive in '+path
+  }
+  finished.oninput=previewStorage
+  previewStorage()
   const note=d.querySelector('[role=status]'),list=d.querySelector('.arrJobs')
   let timer,seq=0,jobs=[],approval=null,cleanup=()=>{}
   const register=d.querySelector('[data-register]')
@@ -1224,16 +1248,20 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   async function send(Op,ID='',initial=false){
    const n=++seq;clearTimeout(timer)
    const q={Op,ID,...(approval||{})}
-   if(['test','save','addWorker'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value,Finished:finished.value.trim(),Auto:auto.checked}
+   if(['test','save','addWorker'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value.trim(),Finished:outputPath(),Auto:auto.checked}
    try{
     const x=await api('transcoder',pod?{Transcoder:q}:q)
     if(!d.open||n!==seq)return
     if(initial||Op==='save'||Op==='addWorker'||Op==='disconnect'){
      if(cards){launch.dataset.edited='1';launch.hidden=!x.Linked}
      approval=null
-     addr.value=x.Config.Address;prefix.value=x.Config.Prefix||'/volume1';finished.value=x.Config.Finished||'';auto.checked=x.Config.Auto;pair.value=''
+     addr.value=x.Config.Address;prefix.value=x.Config.Prefix||''
+     const path=x.Config.Finished||''
+     legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path
+     finished.value=legacy||path.slice(0,-suffix.length)
+     auto.checked=x.Config.Auto;pair.value=''
      pair.placeholder=x.Linked?'Paired · leave blank to keep':'Paste this app’s private code'
-     d.querySelector('details').open=!x.Linked||Op==='addWorker'
+     previewStorage()
     }
     note.textContent=[approval?'Approved · Test and save to finish':x.Linked?'Paired':'Not paired',x.Paused?'Paused':'',x.Note].filter(Boolean).join(' · ')
     d.querySelector('[data-op=disconnect]').hidden=!x.Linked
@@ -1268,32 +1296,48 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    if(b.dataset.op==='save'&&auto.checked&&!await arrConfirm('Enable automatic conversion?','New videos will be replaced with verified MP4s. Backups expire after 24 hours.'))return
    b.disabled=true;await send(b.dataset.op,b.dataset.id);b.disabled=false
   }
-  d.showModal();send('status','',true)
+  const initialFields=[addr,pair,prefix,finished,auto,register,...d.querySelectorAll('[data-op]')]
+  initialFields.forEach(el=>el.disabled=true)
+  d.showModal()
+  send('status','',true).finally(()=>initialFields.forEach(el=>el.disabled=false))
  }
 }
 
 arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
  const button=form.querySelector('[data-login]'),server=form.elements.Address
  const controls=['Section','Audio','Video'].map(k=>form.elements[k]).filter(Boolean)
- const saved=controls.map(el=>el.value)
+ let listedAddress=previous
  const active=()=>form.isConnected&&dialog.open
  let session='',sequence=0
  const call=(Action,Address)=>pod?api(Action,{Server:{Session:session,Address}}):api('connect',{Action,Session:session,Plex:Address})
  async function libraries(){
   const n=++sequence,address=server.value
-  controls.forEach(el=>{el.options.length=1})
+  if(!address){status.textContent='Sign in with Plex to select a server.';return}
+  const current=controls.map(el=>el.value)
+  controls.forEach(el=>{el.disabled=true})
+  if(listedAddress!==address)controls.forEach(el=>el.options.length=1)
   status.textContent='Loading Plex libraries…'
   try{
    const list=await call('plexLibraries',address)
    if(!active()||sequence!==n)return
    controls.forEach((el,i)=>{
+    el.options.length=1
     for(const item of list)el.add(new Option(item.Title+' · '+item.Type,item.Key))
-    if(previous===address&&list.some(item=>item.Key===saved[i]))el.value=saved[i]
+    const wanted=listedAddress===address?current[i]:''
+    if(wanted&&!list.some(item=>item.Key===wanted))el.add(new Option('Saved library '+wanted+' (unavailable)',wanted))
+    el.value=wanted
    })
+   listedAddress=address
    status.textContent=list.length?'Signed in. Choose your libraries and save.':'No compatible libraries found.'
   }catch(e){if(n===sequence)status.textContent=e.message}
+  finally{if(n===sequence)controls.forEach(el=>el.disabled=false)}
  }
+ const refresh=document.createElement('button')
+ refresh.type='button';refresh.textContent='Refresh libraries'
+ refresh.onclick=libraries
+ server.closest('label').after(refresh)
  server.onchange=libraries
+ if(previous)queueMicrotask(libraries)
  button.onclick=async()=>{
   const win=window.open('about:blank','_blank')
   if(win)win.opener=null
@@ -1370,4 +1414,15 @@ function connectionPicker(host,items){
  host.querySelector('[data-add-link]').onclick=()=>settingsPicker('Add connection',[
   ...items,['BrokkrMedia',()=>worker.click(),!worker.hidden]
  ])
+}
+
+function playbackPanel(form,provider,saved){
+ const host=document.createElement('div')
+ host.dataset.provider=provider
+ host.className='connectionSync'
+ host.addEventListener('click',e=>{if(e.target.closest('button'))e.preventDefault()})
+ const body=form.querySelector('.drawerBody')||form
+ body.querySelector('[role=status]').before(host)
+ if(saved)desk.mediaServers(host)
+ else host.innerHTML='<h3>Playback sync</h3><p>Save the connection and reopen it to link libraries.</p>'
 }

@@ -57,9 +57,10 @@ func TestArrTLS(t *testing.T) {
 	l.Close()
 	base := filepath.Join(dir, "share")
 	os.Mkdir(base, 0700)
-	finished := filepath.Join(dir, "finished")
-	os.Mkdir(finished, 0700)
-	config, _ := json.Marshal(map[string]any{"Finished": map[string]string{arrName: finished}, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{arrName: map[string]string{"share": base}}})
+	workspace := filepath.Join(dir, "workspace")
+	finished := filepath.Join(workspace, "finished", arrName)
+	os.Mkdir(workspace, 0700)
+	config, _ := json.Marshal(map[string]any{"BaseDir": workspace, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{arrName: map[string]string{"share": base}}})
 	os.WriteFile(filepath.Join(dir, "config.json"), config, 0600)
 	c := exec.Command(bin)
 	c.Dir = dir

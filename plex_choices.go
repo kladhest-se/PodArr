@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -15,9 +17,19 @@ type libraryChoice struct{ Key, Title, Type string }
 func (a *App) plexChoices(ctx context.Context, session, address string) ([]libraryChoice, error) {
 	a.Lock()
 	login := a.plexSessions[session]
-	token := login.servers[address]
+	var token string
+	// Never forward a stored token to an address chosen by the browser.
+	if session == "" {
+		var cfg connectionConfig
+		raw, err := os.ReadFile(filepath.Join(a.data, "connect.json"))
+		if err == nil && json.Unmarshal(raw, &cfg) == nil && address != "" && address == publicAddress(cfg.Plex) {
+			token = cfg.PlexToken
+		}
+	} else if time.Now().Before(login.expires) {
+		token = login.servers[address]
+	}
 	a.Unlock()
-	if token == "" || time.Now().After(login.expires) {
+	if token == "" {
 		return nil, errors.New("Sign in again and select a Plex server")
 	}
 	req, e := http.NewRequestWithContext(ctx, "GET", address+"/library/sections", nil)
