@@ -92,7 +92,7 @@ func (c arrConfig) client() (*http.Client, string, error) {
 	u, e := url.Parse(c.Address)
 	parts := strings.Split(c.Pair, ".")
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || parts[0] != arrName || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
-		return nil, "", errors.New("Check HTTPS URL, media root and app-specific pairing code")
+		return nil, "", errors.New("Check HTTPS URL, media root and app-specific API key")
 	}
 	der, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {

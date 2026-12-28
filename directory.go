@@ -32,13 +32,13 @@ func searchApple(ctx context.Context, term, country string) ([]podcastHit, error
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	params := url.Values{"media": {"podcast"}, "entity": {"podcast"}, "limit": {"20"}, "term": {term}, "country": {country}}
-	r, e := get(ctx, "https://itunes.apple.com/search?"+params.Encode())
+	r, e := appleMetadata(ctx, "https://itunes.apple.com/search?"+params.Encode(), 2<<20)
 	if e != nil {
 		return nil, errors.New("Apple Podcasts search is unavailable. Try again or paste a feed URL.")
 	}
-	defer r.Body.Close()
+
 	var response struct{ Results []podcastHit }
-	if json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&response) != nil || response.Results == nil {
+	if json.Unmarshal(r, &response) != nil || response.Results == nil {
 		return nil, errors.New("Could not read Apple Podcasts results")
 	}
 	hits := []podcastHit{}

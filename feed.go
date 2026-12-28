@@ -177,13 +177,13 @@ func lookup(ctx context.Context, raw string) (string, error) {
 	if cc := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")[0]; len(cc) == 2 {
 		endpoint += "&country=" + url.QueryEscape(cc)
 	}
-	r, e := get(ctx, endpoint)
+	r, e := appleMetadata(ctx, endpoint, 2<<20)
 	if e != nil {
 		return "", e
 	}
-	defer r.Body.Close()
+
 	var data struct{ Results []struct{ FeedURL string } }
-	if json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&data) != nil || len(data.Results) == 0 || data.Results[0].FeedURL == "" {
+	if json.Unmarshal(r, &data) != nil || len(data.Results) == 0 || data.Results[0].FeedURL == "" {
 		return "", errors.New("Apple returned no public feed. Paste the publisher RSS link instead")
 	}
 	return data.Results[0].FeedURL, nil

@@ -107,11 +107,11 @@ func charts(ctx context.Context, q command) ([]podcastHit, error) {
 		}
 		genre = "/genre=" + q.Genre
 	}
-	r, e := get(ctx, "https://itunes.apple.com/"+cc+"/rss/toppodcasts/limit=50"+genre+"/json")
+	r, e := appleMetadata(ctx, "https://itunes.apple.com/"+cc+"/rss/toppodcasts/limit=50"+genre+"/json", 2<<20)
 	if e != nil {
 		return nil, e
 	}
-	defer r.Body.Close()
+
 	var doc struct {
 		Feed struct {
 			Entry []struct {
@@ -123,7 +123,7 @@ func charts(ctx context.Context, q command) ([]podcastHit, error) {
 			}
 		}
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&doc) != nil {
+	if json.Unmarshal(r, &doc) != nil {
 		return nil, errors.New("Chart unavailable")
 	}
 	var ids []string
@@ -135,13 +135,13 @@ func charts(ctx context.Context, q command) ([]podcastHit, error) {
 	if len(ids) == 0 {
 		return []podcastHit{}, nil
 	}
-	res, e := get(ctx, "https://itunes.apple.com/lookup?country="+cc+"&id="+url.QueryEscape(strings.Join(ids, ",")))
+	res, e := appleMetadata(ctx, "https://itunes.apple.com/lookup?country="+cc+"&id="+url.QueryEscape(strings.Join(ids, ",")), 4<<20)
 	if e != nil {
 		return nil, e
 	}
-	defer res.Body.Close()
+
 	var data struct{ Results []podcastHit }
-	if e = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&data); e != nil {
+	if e = json.Unmarshal(res, &data); e != nil {
 		return nil, e
 	}
 	var out []podcastHit
@@ -219,9 +219,12 @@ func openDirectory(ctx context.Context, term string, index bool) ([]podcastHit, 
 	return hits, nil
 }
 func discover(ctx context.Context, q command) ([]podcastHit, error) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second+2*max(currentPolicy().gap, currentPolicy().appleGap))
 	defer cancel()
 	q.Query = strings.TrimSpace(q.Query)
+	if q.Directory == "Featured" && q.Kind == "Video" && q.Query == "" {
+		return featured(q, "Featured"), nil
+	}
 	if q.Directory != "Charts" && (len([]rune(q.Query)) < 2 || len([]rune(q.Query)) > 150 || strings.Contains(q.Query, "://")) {
 		return nil, errors.New("Enter a podcast name of 2–150 characters")
 	}

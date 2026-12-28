@@ -692,7 +692,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0053</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0056</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }
@@ -888,17 +888,28 @@ function discoverShelves(){
  if(terms.length){
  const clear=document.createElement('button');clear.textContent='Clear recent searches';clear.onclick=()=>{remember('Terms','[]');chips.remove()};chips.append(clear)
  }
- if(prefs.NoApple)return
  const country=$('country').value
  const categories=[['Top podcasts',''],['Technology','1318'],['Comedy','1303'],
   ...Array.from($('genre').options).filter(o=>o.value&&!['1318','1303'].includes(o.value)).map(o=>[o.text,o.value])]
- const interests=arrUI.interests($('explore'),'podarr',categories.slice(1).map(x=>x[0]),()=>refreshDiscovery())
+ if(prefs.NoApple)categories.length=0
+ const interests=prefs.NoApple?[]:arrUI.interests($('explore'),'podarr',categories.slice(1).map(x=>x[0]),()=>refreshDiscovery())
  const priority=label=>interests.includes(label)?interests.indexOf(label):99
  categories.sort((a,b)=>priority(a[0])-priority(b[0]))
  const more=document.createElement('button')
  more.type='button';more.textContent='Discover more categories'
  area.after(more)
  const cache=new Map()
+ const status=document.createElement('div')
+ status.setAttribute('role','status')
+ status.className='discoverProgress'
+ area.before(status)
+ const failures=new Set()
+ let pending=0
+ const progress=()=>{
+  status.hidden=!pending&&!failures.size
+  status.classList.toggle('fetching',pending>0)
+  status.textContent=[pending?'Loading recommendations…':'',failures.size?'Unavailable · '+[...failures].join(', '):''].filter(Boolean).join(' ')
+ }
  const draw=()=>{
   if(!area.isConnected)return
   const offsets=new Map([...area.querySelectorAll('.rail')].map(r=>[r.dataset.label,{left:r.scrollLeft,count:r.childElementCount}]))
@@ -913,7 +924,7 @@ function discoverShelves(){
    })
    if(!fresh.length)return
    const section=area.appendChild(document.createElement('section'))
-   section.innerHTML=`<div class="shelfTitle"><h3>${esc(label)} · ${esc(country)}</h3></div><div class="rail"></div>`
+   section.innerHTML=`<div class="shelfTitle"><h3>${esc(label)}${label==='Video podcasts'?'':' · '+esc(country)}</h3></div><div class="rail"></div>`
    const host=section.lastElementChild
    host.dataset.label=label
    const jump=chips.appendChild(document.createElement('button'))
@@ -934,6 +945,7 @@ function discoverShelves(){
    },12,offsets.get(label)?.count)
    host.scrollLeft=offsets.get(label)?.left||0
   }
+  shelf('Video podcasts',[...(cache.get('YouTube')||[]),...(cache.get('Featured')||[])])
   for(const label of interests)shelf(label,cache.get(label),!area.querySelector('.arrFeature'))
   const top=newPodcasts(cache.get('Top podcasts'))
   const publishers=new Set(library.map(c=>publisherKey(c.Author)).filter(Boolean))
@@ -943,28 +955,38 @@ function discoverShelves(){
   shelf('Top podcasts',top.filter(h=>!extra.has(h)),!area.querySelector('.arrFeature'))
   shelf('Climbing the charts',rising.filter(h=>extra.has(h)))
   shelf('From publishers you follow',related.filter(h=>extra.has(h)))
-  for(const [label,hits] of cache)if(label!=='Top podcasts'&&!interests.includes(label))shelf(label,hits)
-  if(!area.children.length)area.textContent='No new chart picks. Try another category or search by title.'
+  for(const [label,hits] of cache)if(!['Top podcasts','YouTube','Featured'].includes(label)&&!interests.includes(label))shelf(label,hits)
+  if(!area.children.length){if(pending)area.innerHTML=arrUI.loading();else area.textContent='No new recommendations. Try another category or search by title.'}
  }
  $('explore').refreshPicks=draw
- async function nextCategories(){
-  more.disabled=true
-  const batch=categories.splice(0,cache.size?3:Math.max(3,interests.length+1))
-  const placeholder=document.createElement('div')
-  placeholder.innerHTML=arrUI.loading();area.append(placeholder)
-  const results=await Promise.allSettled(batch.map(([,Genre])=>api('search',{Kind:'Both',Directory:'Charts',Country:country,Genre})))
-  if(!area.isConnected)return
-  results.forEach((result,i)=>{if(result.status==='fulfilled')cache.set(batch[i][0],result.value||[])})
-  draw()
-  const failures=batch.filter((_,i)=>results[i].status==='rejected')
-  if(failures.length){
-   const note=area.appendChild(document.createElement('p'))
-   note.className='muted';note.textContent='Unavailable charts · '+failures.map(x=>x[0]).join(', ')
+ async function pick(label,params){
+  try{
+   const hits=await api('search',params)
+   cache.set(label,hits||[])
+  }catch{failures.add(label)}
+  finally{
+   pending--
+   if(area.isConnected){progress();draw()}
   }
-  more.disabled=false;more.hidden=!categories.length
  }
- more.onclick=nextCategories
- nextCategories()
+ async function nextCategories(first=false){
+  more.disabled=true
+  const batch=categories.splice(0,first?Math.max(3,interests.length+1):3)
+  more.hidden=!categories.length
+  const youtube=first&&!prefs.NoYouTube
+  pending+=batch.length+Number(first)+Number(youtube)
+  progress();draw()
+  if(first)pick('Featured',{Kind:'Video',Directory:'Featured'})
+  if(youtube)pick('YouTube',{Kind:'Video',Directory:'YouTube playlists',Query:(interests[0]||'video')+' podcast'})
+  // Finish each two-request chart before starting the next provider lookup.
+  for(const [label,Genre] of batch){
+   if(!area.isConnected||view!=='Discover')return
+   await pick(label,{Kind:'Both',Directory:'Charts',Country:country,Genre})
+  }
+  more.disabled=false
+ }
+ more.onclick=()=>nextCategories()
+ nextCategories(true)
 }
 function discoveryGroups(hits){
  const groups=new Map()

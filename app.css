@@ -1106,3 +1106,8 @@ body:not(.light) main>.bar{background:#192430;border-color:#2b3848}
 .mediaKind,.art .mediaKind,.arrFeature small .mediaKind{display:inline-block;background:#082e38;color:#8ff6ff;border:1px solid #65dce8;border-radius:6px;padding:3px 7px;font:700 12px/1.2 system-ui;letter-spacing:normal;text-transform:none}
 .mediaKind.videoKind{background:#281e49;color:#e3d6ff;border-color:#bca2ff}
 .art .mediaKind{position:absolute;top:6px;left:6px;z-index:2;pointer-events:none}
+
+.discoverProgress{margin:16px 0;color:inherit;font-size:.95rem}
+.discoverProgress.fetching::before{content:"";display:inline-block;width:1em;height:1em;margin-right:.65em;vertical-align:-.18em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;color:var(--accent,currentColor)}
+@media(prefers-reduced-motion:no-preference){.discoverProgress.fetching::before{animation:discoverSpin .85s linear infinite}}
+@keyframes discoverSpin{to{transform:rotate(360deg)}}

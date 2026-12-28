@@ -80,3 +80,18 @@ func TestDirectVideo(t *testing.T) {
 		t.Fatal("wrong origin")
 	}
 }
+
+func TestDiscoverVideoWithoutProviders(t *testing.T) {
+	q := command{Directory: "Featured", Kind: "Video"}
+	q.prefs.NoYouTube = true
+	q.prefs.NoApple = true
+	hits, err := discover(t.Context(), q)
+	if err != nil || len(hits) < 2 {
+		t.Fatal(hits, err)
+	}
+	for _, h := range hits {
+		if !strings.Contains(h.FeedURL, "_video_hd.xml") {
+			t.Fatal(h)
+		}
+	}
+}

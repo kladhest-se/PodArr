@@ -74,6 +74,11 @@ func videoPodcast(ctx context.Context, provider, raw, kind string) (Channel, err
 	if err := videoToolError(provider); err != nil {
 		return c, err
 	}
+	if provider == "YouTube" {
+		if err := youtubeLookups.wait(ctx); err != nil {
+			return c, err
+		}
+	}
 	cmd := mediaCommand(ctx, "--flat-playlist", "--playlist-end", "5000", "--dump-single-json", "--", raw)
 	type item struct {
 		ID, Title, Thumbnail, Channel, Description string
@@ -191,8 +196,7 @@ func youtubeSearch(ctx context.Context, term string) ([]podcastHit, error) {
 	query := term
 	// YouTube's playlist-only search filter. Reject video results even if the filter changes.
 	target := "https://www.youtube.com/results?search_query=" + url.QueryEscape(query) + "&sp=EgIQAw%253D%253D"
-	cmd := mediaCommand(ctx, "--flat-playlist", "--playlist-end", "20", "--dump-single-json", "--", target)
-	b, e := cmd.Output()
+	b, e := youtubeMetadata(ctx, target, "20")
 	if e != nil {
 		return nil, errors.New("YouTube search failed")
 	}
@@ -289,7 +293,7 @@ func channelSearch(ctx context.Context, term string) ([]podcastHit, error) {
 		return nil, e
 	}
 	target := "https://www.youtube.com/results?search_query=" + url.QueryEscape(term) + "&sp=EgIQAg%253D%253D"
-	raw, e := mediaCommand(ctx, "--flat-playlist", "--playlist-end", "16", "--dump-single-json", "--", target).Output()
+	raw, e := youtubeMetadata(ctx, target, "16")
 	if e != nil {
 		return nil, e
 	}

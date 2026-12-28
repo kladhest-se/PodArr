@@ -35,6 +35,8 @@ func TestYoutubeScheduler(t *testing.T) {
 	}
 }
 func TestDelayPersistence(t *testing.T) {
+	defer activePolicy.Store(activePolicy.Load())
+	gap := 7
 	a, _ := reliabilityFixture(t)
 	if err := a.loadSettings(); err != nil {
 		t.Fatal(err)
@@ -42,10 +44,18 @@ func TestDelayPersistence(t *testing.T) {
 	for _, n := range []int{45, 0} {
 		s := a.prefs
 		s.YouTubeDelay = &n
+		s.YouTubeCache = &n
+		s.AppleCache = &n
+		s.YouTubeLookupGap = &gap
+		s.AppleLookupGap = &gap
 		if err := a.saveSettings(s); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.loadSettings(); err != nil || youtubeDelay(a.prefs.YouTubeDelay) != time.Duration(n)*time.Second {
+		if currentPolicy().gap != 7*time.Second || currentPolicy().appleGap != 7*time.Second {
+			t.Fatal(currentPolicy())
+		}
+		activePolicy.Store(nil)
+		if err := a.loadSettings(); err != nil || currentPolicy().search != time.Duration(n)*time.Minute || currentPolicy().apple != time.Duration(n)*time.Minute || youtubeDelay(a.prefs.YouTubeDelay) != time.Duration(n)*time.Second {
 			t.Fatal(n, err)
 		}
 	}

@@ -367,11 +367,19 @@ function podServices(){
  for(const [key,name] of [['NoApple','Apple Podcasts'],['NoSR','Sveriges Radio'],['NoGPodder','gPodder'],['NoIndex','Podcast Index'],['NoYouTube','YouTube']]){
  const added=draft.AddedServices?.[key]??!draft[key]
  function edit(){
+ const provider=key==='NoApple'?'Apple':key==='NoYouTube'?'YouTube':''
+ const timing=(suffix,label,initial,max)=>{const field=provider+suffix;return '<label>'+label+'<input type="number" required min="0" max="'+max+'" step="1" data-timing="'+field+'" value="'+(draft[field]??initial)+'"></label>'}
  const d=settingsDrawer((added?'Edit':'Add')+' service · '+name,
  '<label>Include in All directories<input type="checkbox" '+(!added||!draft[key]?'checked':'')+'></label>'+
+ (provider?timing('Cache',provider==='Apple'?'Search, charts and show cache (minutes)':'Search cache (minutes)',provider==='Apple'?30:15,1440)+timing('LookupGap','Minimum time between lookups (seconds)',provider==='Apple'?3:2,10)+'<small>Cache for 0–1440 minutes and wait 0–10 seconds. Set either to 0 to turn it off. Cached results appear immediately.</small>':'')+
  (key==='NoIndex'?'<p>Podcast Index needs API credentials on the server.</p>':'')+
  '<div class="actions">'+(added?'<button data-remove>Remove service</button>':'')+'<button class="primary" data-apply>Apply</button></div><p>Save changes in Settings to keep these edits.</p>')
  function apply(include){
+ if(include){
+ const inputs=[...d.querySelectorAll('[data-timing]')]
+ if(inputs.some(input=>!input.reportValidity()))return
+ for(const input of inputs)setValue(input.dataset.timing,input.valueAsNumber)
+ }
  setValue('AddedServices',{...draft.AddedServices,[key]:include})
  setValue(key,!include||!d.querySelector('input').checked)
  d.close();settingsPage()

@@ -1159,8 +1159,8 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <h3>BrokkrMedia</h3>
   <label>Name<input maxlength="80" placeholder="Living room server"></label>
   <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
-  <button type="button" class="primary" data-register>Connect with BrokkrMedia</button>
-  <label>Manual pairing code (optional)<input type="password" autocomplete="new-password" placeholder="Paste this app’s private code"></label>
+  <label>Client API key<input type="password" autocomplete="new-password" placeholder="Paste the key from BrokkrMedia"></label>
+  <p>In BrokkrMedia, open Clients and choose Create client for podarr. Existing manual pairing codes also work.</p>
   <h3>Storage</h3>
   <label>Media root on this device<input type="text" placeholder="/media"></label>
   <p>Use the parent of your mapped libraries. For example, /media/tv uses the worker mapping named tv.</p>
@@ -1178,7 +1178,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   priority.value=c.Priority||50
   if(c.Address)pair.placeholder='Paired · leave blank to keep'
   const note=d.querySelector('[role=status]')
-  let approval=null,cleanup=()=>{}
+
   const suffix='/finished/podarr'
   let legacy=''
   const outputPath=()=>finished.value.trim()===legacy?legacy:finished.value.trim()?finished.value.trim().replace(/\/+$/,'')+suffix:''
@@ -1192,53 +1192,16 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   legacy=path.endsWith(suffix)&&path.length>suffix.length?'':path
   finished.value=legacy||path.slice(0,-suffix.length)
   previewStorage()
-  const register=d.querySelector('[data-register]')
-  addr.oninput=pair.oninput=()=>{approval=null;cleanup()}
-  register.onclick=async()=>{
-   let origin
-   try{
-    const u=new URL(addr.value)
-    if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error()
-    origin=u.origin
-   }catch{note.textContent='Enter the HTTPS address of BrokkrMedia.';return}
-   if(location.protocol!=='https:'){note.textContent='Open this app over HTTPS to register, or use manual pairing.';return}
-   const win=window.open('about:blank','_blank')
-   if(!win){note.textContent='Allow pop-ups to connect.';return}
-   register.disabled=true;approval=null
-   let request
-   const receive=e=>{
-    if(!request||e.source!==win||e.origin!==origin)return
-    if(e.data?.type==='brokkr-ready')win.postMessage({type:'brokkr-request',digest:request.Digest,id:request.ID},origin)
-    if(e.data?.type==='brokkr-denied'){note.textContent='Registration declined.';cleanup()}
-    if(e.data?.type==='brokkr-approved'&&e.data.digest===request.Digest&&e.data.cert){
-     approval={Certificate:e.data.cert,Digest:request.Digest}
-     pair.value=''
-     cleanup()
-     send('test')
-    }
-   }
-   window.addEventListener('message',receive)
-   const expires=setTimeout(()=>{note.textContent='Registration expired. Try again.';cleanup()},300000)
-   const closeCheck=setInterval(()=>{if(win.closed){note.textContent='Registration closed. Try again.';cleanup()}},1500)
-   cleanup=()=>{clearInterval(closeCheck);clearTimeout(expires);window.removeEventListener('message',receive);register.disabled=false;cleanup=()=>{}}
-   try{
-    addr.value=origin
-    const q={Op:'register',Config:{Address:origin}}
-    request=await api('transcoder',pod?{Transcoder:q}:q)
-    if(!d.open||!register.disabled){win.close();return}
-    note.textContent='Sign in to BrokkrMedia and approve this app.'
-    win.location.replace(origin+'/#register')
-   }catch(e){cleanup();win.close();note.textContent=e.message}
-  }
   d.querySelector('button').onclick=()=>d.close()
-  d.onclose=()=>{cleanup();d.remove()}
+  d.onclose=()=>{pair.value='';d.remove()}
   async function send(Op){
    if(d.dataset.busy||!priority.reportValidity())return
+   if(!c.Address&&!pair.value.trim()){note.textContent='Enter the client API key from BrokkrMedia.';pair.focus();return}
    d.dataset.busy='1'
    note.textContent='Testing connection…'
    try{
-    const Config={Name:name.value,Address:addr.value,Pair:pair.value,Prefix:prefix.value.trim(),Finished:outputPath(),Priority:+priority.value,Disabled:!!c.Disabled}
-    const result=await request({Op,ID:c.Address||'',Config,...(approval||{})})
+    const Config={Name:name.value,Address:addr.value,Pair:pair.value.trim(),Prefix:prefix.value.trim(),Finished:outputPath(),Priority:+priority.value,Disabled:!!c.Disabled}
+    const result=await request({Op,ID:c.Address||'',Config})
     if(Op==='test'){note.textContent=result.Note||'Connection successful';return}
     d.close();await refresh()
    }catch(e){note.textContent=e.message}finally{delete d.dataset.busy}

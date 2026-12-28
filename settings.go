@@ -20,17 +20,18 @@ type LibrarySettings struct {
 	Monitor, Seasons           bool
 }
 type Settings struct {
-	YouTubeDelay                                             *int
-	SetPermissions, NoYouTube                                bool
-	FolderMode, FileMode, MediaUser, MediaGroup              string
-	AddedServices                                            map[string]bool
-	BackupKeep                                               int
-	PeakRate, PeakStart, PeakEnd                             int
-	Bitrate, PlayedDays, ExpireDays, ShowLimitMB             int
-	DailyBackup, RemovePlayed, EmbedArt                      bool
-	Convert                                                  string
-	Retries, LimitKB, ReserveMB, StartHour, EndHour, PerHost int
-	Sidecars, Staging                                        bool
+	YouTubeCache, YouTubeLookupGap, AppleCache, AppleLookupGap *int `json:",omitempty"`
+	YouTubeDelay                                               *int
+	SetPermissions, NoYouTube                                  bool
+	FolderMode, FileMode, MediaUser, MediaGroup                string
+	AddedServices                                              map[string]bool
+	BackupKeep                                                 int
+	PeakRate, PeakStart, PeakEnd                               int
+	Bitrate, PlayedDays, ExpireDays, ShowLimitMB               int
+	DailyBackup, RemovePlayed, EmbedArt                        bool
+	Convert                                                    string
+	Retries, LimitKB, ReserveMB, StartHour, EndHour, PerHost   int
+	Sidecars, Staging                                          bool
 
 	Audio, Video                                                             LibrarySettings
 	Minutes, Height                                                          int
@@ -57,6 +58,7 @@ func (a *App) defaults() Settings {
 }
 func (a *App) loadSettings() error {
 	a.prefs = a.defaults()
+	a.prefs.applyLookups()
 	if _, e := a.db.Exec("CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,data BLOB)"); e != nil {
 		return e
 	}
@@ -70,7 +72,13 @@ func (a *App) loadSettings() error {
 	if e != nil {
 		return e
 	}
-	return json.Unmarshal(b, &a.prefs)
+	if err := json.Unmarshal(b, &a.prefs); err != nil {
+		return err
+	}
+	if a.prefs.validLookups() {
+		a.prefs.applyLookups()
+	}
+	return nil
 }
 func inside(base, path string) bool {
 	return path == base || strings.HasPrefix(path, base+string(os.PathSeparator))
@@ -262,6 +270,9 @@ func (a *App) chooseFile(c *Channel, v Episode) string {
 	return name
 }
 func (s Settings) validate() error {
+	if !s.validLookups() {
+		return errors.New("Choose 0–1440 cache minutes and 0–10 seconds between lookups")
+	}
 	if s.YouTubeDelay != nil && (*s.YouTubeDelay < 0 || *s.YouTubeDelay > 3600) {
 		return errors.New("Choose 0 to 3600 seconds between YouTube downloads")
 	}
@@ -338,5 +349,6 @@ func (a *App) saveSettings(s Settings) error {
 		return e
 	}
 	a.prefs = s
+	s.applyLookups()
 	return nil
 }
