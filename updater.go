@@ -66,7 +66,7 @@ func (x *channelInfo) candidate(r githubRelease, ref string) {
 }
 
 func (x *channelInfo) history(ctx context.Context, client *http.Client, releases []githubRelease) {
-	if x.Target == "branch:master" {
+	if x.Target == "branch:main" {
 		var commits []struct {
 			SHA    string
 			Commit struct {
@@ -74,7 +74,7 @@ func (x *channelInfo) history(ctx context.Context, client *http.Client, releases
 				Committer struct{ Date string }
 			}
 		}
-		if e := githubRead(client, ctx, upstream+"/commits?sha=master&per_page=10", &commits); e != nil {
+		if e := githubRead(client, ctx, upstream+"/commits?sha=main&per_page=10", &commits); e != nil {
 			x.Errors = append(x.Errors, e.Error())
 			return
 		}
@@ -88,7 +88,9 @@ func (x *channelInfo) history(ctx context.Context, client *http.Client, releases
 			sha := x.History[0].Ref
 			x.Options[x.Target] = sha
 			var dev githubRelease
-			if e := githubRead(client, ctx, upstream+"/releases/tags/dev-"+sha, &dev); e == nil && dev.Tag == "dev-"+sha && !dev.Draft && dev.Prerelease {
+			if e := githubRead(client, ctx, upstream+"/releases/tags/dev-"+sha, &dev); e != nil {
+				x.Errors = append(x.Errors, e.Error())
+			} else if dev.Tag == "dev-"+sha && !dev.Draft && dev.Prerelease {
 				x.candidate(dev, sha)
 			}
 		}
@@ -139,7 +141,7 @@ func launchUpdate(dir string) {
 		return
 	}
 	bundlePath = self
-	updateHome = filepath.Join(dir, "app-updates", "0.1-0050")
+	updateHome = filepath.Join(dir, "app-updates", "0.1-0051")
 	os.Setenv("ARR_LAUNCHER", bundlePath)
 	os.Setenv("ARR_SLOT", updateHome)
 	data, e := os.ReadFile(filepath.Join(updateHome, "active"))

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const upstream = "kladhest-se/podarr"
+const upstream = "kladhest-se/PodArr"
 
 type channelInfo struct {
 	Updates                     [][2]string
@@ -36,6 +36,12 @@ func githubRead(client *http.Client, ctx context.Context, path string, v any) er
 		return e
 	}
 	defer res.Body.Close()
+	if res.StatusCode == 429 || res.StatusCode == 403 && res.Header.Get("X-RateLimit-Remaining") == "0" {
+		return fmt.Errorf("GitHub API rate limit reached. Try again later.")
+	}
+	if res.StatusCode == 404 && strings.Contains(path, "/releases/tags/dev-") {
+		return fmt.Errorf("No build published for this commit yet. Check GitHub Actions and try again.")
+	}
 	if res.StatusCode != 200 {
 		return fmt.Errorf("GitHub %s · %s", path, res.Status)
 	}
@@ -56,7 +62,7 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 	x.CanInstall = updateAllowed && !a.access.open.Load()
 	x.Installed = buildRef
 	x.Overlay = buildRef != ""
-	x.Bundle = "0.1-0050"
+	x.Bundle = "0.1-0051"
 	if updateHome != "" {
 		x.Bundle = filepath.Base(updateHome)
 	}
@@ -67,6 +73,9 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 		return x, e
 	}
 	if action == "saveSource" {
+		if target == "branch:master" {
+			target = "branch:main"
+		}
 		kind, name, _ := strings.Cut(target, ":")
 		if target != "stable" && ((kind != "branch" && kind != "release") || name == "" || len(target) > 260 || strings.ContainsAny(name, "?#\\ \r\n") || strings.Contains(name, "..")) {
 			return x, fmt.Errorf("Invalid update source")
@@ -87,6 +96,12 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 		}
 		rows.Close()
 	}
+	if x.Target == "branch:master" {
+		if _, err := a.db.Exec("UPDATE update_source SET target='branch:main' WHERE id=1 AND target='branch:master'"); err != nil {
+			return x, err
+		}
+		x.Target = "branch:main"
+	}
 	if action != "checkUpdates" {
 		return x, nil
 	}
@@ -97,35 +112,37 @@ func (a *App) readSource(ctx context.Context, client *http.Client, action, targe
 		Name   string
 		Commit struct{ SHA string }
 	}
-	if e := githubRead(client, ctx, upstream+"/releases?per_page=100", &releases); e != nil {
-		x.Errors = append(x.Errors, e.Error())
-	}
-	if len(releases) == 100 {
-		var latest githubRelease
-		if githubRead(client, ctx, upstream+"/releases/latest", &latest) == nil && latest.Tag != "" {
-			filtered := []githubRelease{latest}
-			for _, r := range releases {
-				if r.Tag != latest.Tag {
-					filtered = append(filtered, r)
-				}
-			}
-			releases = filtered
-		}
-	}
-	for _, r := range releases {
-		if !r.Draft && r.Tag != "" && !strings.HasPrefix(r.Tag, "dev-") {
-			x.Options["release:"+r.Tag] = r.Tag
-			if !r.Prerelease && x.Options["stable"] == "" {
-				x.Options["stable"] = r.Tag
-			}
-		}
-	}
-	if x.Target != "stable" && x.Target != "branch:master" {
-		if e := githubRead(client, ctx, upstream+"/branches?per_page=100", &branches); e != nil {
+	if x.Target != "branch:main" {
+		if e := githubRead(client, ctx, upstream+"/releases?per_page=100", &releases); e != nil {
 			x.Errors = append(x.Errors, e.Error())
 		}
-		for _, b := range branches {
-			x.Options["branch:"+b.Name] = b.Commit.SHA
+		if len(releases) == 100 {
+			var latest githubRelease
+			if githubRead(client, ctx, upstream+"/releases/latest", &latest) == nil && latest.Tag != "" {
+				filtered := []githubRelease{latest}
+				for _, r := range releases {
+					if r.Tag != latest.Tag {
+						filtered = append(filtered, r)
+					}
+				}
+				releases = filtered
+			}
+		}
+		for _, r := range releases {
+			if !r.Draft && r.Tag != "" && !strings.HasPrefix(r.Tag, "dev-") {
+				x.Options["release:"+r.Tag] = r.Tag
+				if !r.Prerelease && x.Options["stable"] == "" {
+					x.Options["stable"] = r.Tag
+				}
+			}
+		}
+		if x.Target != "stable" {
+			if e := githubRead(client, ctx, upstream+"/branches?per_page=100", &branches); e != nil {
+				x.Errors = append(x.Errors, e.Error())
+			}
+			for _, b := range branches {
+				x.Options["branch:"+b.Name] = b.Commit.SHA
+			}
 		}
 	}
 	x.history(ctx, client, releases)

@@ -1,7 +1,7 @@
 name: Application updates
 on:
   push:
-    branches: [master]
+    branches: [main]
   release:
     types: [published]
 permissions:
@@ -33,7 +33,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           if [ -z "$TAG" ]; then
-            gh release create "dev-$GITHUB_SHA" --target "$GITHUB_SHA" --prerelease --title "Development $GITHUB_SHA" --notes "Build from master" podarr-linux-{amd64,arm64}
+            gh release create "dev-$GITHUB_SHA" --target "$GITHUB_SHA" --prerelease --title "Development $GITHUB_SHA" --notes "Build from main" podarr-linux-{amd64,arm64}
           else
             gh release upload "$TAG" podarr-linux-{amd64,arm64}
           fi

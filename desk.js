@@ -3,7 +3,7 @@ function updatePanel(host,slug,version){
  const repo='https://github.com/kladhest-se/'+slug
  host.innerHTML=`<section class="updateHub">
  <div class="buildBar"><div><small>Installed application</small><h3>${pod?'PodArr':'PlayArr'} <span data-build></span></h3><small data-platform></small></div>
- <label>Update channel<select id="channelPick" disabled><option value="stable">Releases</option><option value="branch:master">Development</option></select></label></div>
+ <label>Update channel<select id="channelPick" disabled><option value="stable">Releases</option><option value="branch:main">Development</option></select></label></div>
  <p data-hint></p><div class="buildActions"><button id="checkTools">Check for updates</button><button class="primary" data-apply hidden>Install update</button><button data-reset hidden>Restore bundled app</button><a target="_blank" rel="noopener">View on GitHub ↗</a></div>
  <p role="status" aria-live="polite"></p><div data-history></div></section>${pod?'<h3>Download tools</h3><p class="muted" data-managed></p><div id="podTools"></div><h3>Update history</h3><section class="panel" data-updates></section>':''}`
  const get=s=>host.querySelector(s),pick=get('select'),note=get('[role=status]'),check=get('#checkTools'),install=get('[data-apply]'),reset=get('[data-reset]'),history=get('[data-history]')
@@ -33,12 +33,12 @@ function updatePanel(host,slug,version){
  }
  function show(x,checked){
   state=x
-  const dev=x.Target==='branch:master',legacy=!dev&&x.Target!=='stable'
+  const dev=x.Target==='branch:main',legacy=!dev&&x.Target!=='stable'
   pick.value=legacy?'':x.Target
   get('[data-build]').textContent=short(x.Installed||version)
   get('[data-platform]').textContent=x.Platform+' · Bundle '+x.Bundle
-  get('[data-hint]').textContent=legacy?'Choose a channel to replace your previous selection.':dev?'Latest master commit. Development builds may be unstable.':'Latest published release. Pre-releases are excluded.'
-  get('a').href=repo+(dev?'/commits/master':'/releases')
+  get('[data-hint]').textContent=legacy?'Choose a channel to replace your previous selection.':dev?'Latest main commit. Development builds may be unstable.':'Latest published release. Pre-releases are excluded.'
+  get('a').href=repo+(dev?'/commits/main':'/releases')
   ref=x.Options?.[x.Target]
   install.hidden=legacy||!x.Ready||!ref
   reset.hidden=!x.Overlay||!x.CanInstall
@@ -49,7 +49,7 @@ function updatePanel(host,slug,version){
    last=JSON.parse(localStorage.getItem(cache))
   }catch{}
   timeline(legacy?[]:x.History||last?.entries)
-  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check GitHub for builds and release notes.':!ref?(x.Errors?.length?'GitHub could not provide this channel. Try again later.':'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a login-enabled Synology or Docker build.':x.Ready?'Ready to install':'No compatible build available yet.')
+  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check GitHub for builds and release notes.':!ref?(x.Errors?.length?x.Errors[0]:'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a login-enabled Synology or Docker build.':x.Ready?'Ready to install':x.Errors?.[0]||(dev?'Waiting for the Linux build of this commit. Check again after GitHub Actions finishes.':'No compatible build available yet.'))
   if(!legacy&&!x.History?.length&&last?.at)note.textContent+=' Showing changes from '+new Date(last.at).toLocaleString()+'.'
  }
  async function read(checked){
@@ -73,7 +73,7 @@ function updatePanel(host,slug,version){
  }
  pick.onchange=async()=>{
   busy(true)
-  try{show(await call('saveSource',pick.value),false)}catch(e){pick.value=state?.Target||'';note.textContent=e.message}finally{busy(false)}
+  try{await call('saveSource',pick.value);await read(true)}catch(e){pick.value=state?.Target||'';note.textContent=e.message}finally{busy(false)}
  }
  async function apply(target){
   const restore=target==='@bundle'

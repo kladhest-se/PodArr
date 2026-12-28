@@ -1,6 +1,6 @@
 # Application updates
 
-Open System → Updates. Releases follows published GitHub releases, excluding pre-releases. Development follows the newest commit on master. Choose a channel, check for updates and confirm installation. Checks alone never install software.
+Open System → Updates. Releases follows published GitHub releases, excluding pre-releases. Development follows the newest commit on main. Choose a channel, check for updates and confirm installation. Checks alone never install software.
 
 ## First installation
 
@@ -10,9 +10,9 @@ An update replaces the running application and embedded UI. Use Package Center o
 
 ## Publishing
 
-Push the workflow in .github/workflows/updates.yml to the public repository. Enable Actions and allow release asset uploads. Push to master for a development pre-release. Publish a regular GitHub release from a tag for Releases. Use simple version tags such as v0.2.0. Wait for the Linux build matching the host architecture.
+Push the workflow in .github/workflows/updates.yml to the public repository. Enable Actions and allow release asset uploads. Push to main for a development pre-release. Publish a regular GitHub release from a tag for Releases. Use simple version tags such as v0.2.0. Wait for the Linux build matching the host architecture.
 
-The updater trusts GitHub and this repository's publishers. Protect master, release tags and workflow write access. It checks the asset size, GitHub SHA-256 digest and application identity before switching. There is no separate publisher signature.
+The updater trusts GitHub and this repository's publishers. Protect main, release tags and workflow write access. It checks the asset size, GitHub SHA-256 digest and application identity before switching. There is no separate publisher signature.
 
 ## Recovery
 

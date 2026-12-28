@@ -43,3 +43,25 @@ func TestUpdateSourceSelection(t *testing.T) {
 		t.Fatal("invalid source saved")
 	}
 }
+
+func TestDevelopmentMigration(t *testing.T) {
+	db, e := sql.Open("sqlite", ":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	a := &App{db: db}
+	if _, e = a.releaseFeed(t.Context(), "saveSource", "stable"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.Exec("UPDATE update_source SET target='branch:master'"); e != nil {
+		t.Fatal(e)
+	}
+	sha := strings.Repeat("b", 40)
+	x, e := a.readSource(t.Context(), &http.Client{Transport: mainFixture{sha}}, "checkUpdates", "")
+	var saved string
+	if e != nil || db.QueryRow("SELECT target FROM update_source").Scan(&saved) != nil || saved != "branch:main" || x.Target != saved || x.Options[saved] != sha || x.asset.URL == "" {
+		t.Fatal(e, x)
+	}
+}
