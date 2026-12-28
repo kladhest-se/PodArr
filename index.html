@@ -1,0 +1,40 @@
+<!doctype html><html lang="en" data-access-mode="__ACCESS_MODE__"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PodArr</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/arr-ui.css">
+
+<header><button id="navToggle" type="button" aria-label="Main menu" aria-controls="sidebar" aria-expanded="false" popovertarget="sidebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg></div><span id="instance">PodArr</span></div><input id="search" title="Press / to search" aria-keyshortcuts="/" type="search" placeholder="Search podcasts, publishers or tags" aria-label="Search current library"></header>
+<nav id="sidebar" aria-label="Main navigation"></nav><dialog id="folders"></dialog>
+<input hidden id="import" type="file" accept=".opml,.xml"><main id="main"><div class="skeletons" role="status" aria-label="Loading library"><i></i><i></i><i></i><i></i><i></i><i></i></div></main>
+<main id="finder" hidden>
+<div class="bar"><h2 id="heading"></h2><button id="libraryBack">‹ Library</button></div>
+<div class="body workspace">
+<datalist id="suggestions"></datalist><form id="lookup">
+<div class="query"><input type="search" aria-label="Podcast name or URL" required id="url" autocomplete="off"><button id="submit" class="primary">Search</button></div>
+<small class="muted" id="hint"></small>
+<details id="options"><summary>Search options</summary><div id="filters"><label>Directory<select id="directory" aria-label="Podcast directory"><option value="All">All directories</option><option value="Charts">Top podcasts</option><option value="Apple">Apple Podcasts</option><option value="SR">Sveriges Radio</option><option>Yle</option><option>UR</option><option>NRK</option><option>DR</option><option>Acast</option><option>Podme</option><option>Podplay</option><option>SoundCloud</option><option>BBC</option><option>NPR</option><option>NASA</option><option>TWiT</option><option value="YouTube">YouTube channels and playlists</option><option>YouTube channels</option><option>YouTube playlists</option><option>gPodder</option><option>Podcast Index</option></select></label><label>Region<select id="country" aria-label="Apple Podcasts region"><option value="SE">Sweden</option><option value="NO">Norway</option><option value="DK">Denmark</option><option value="FI">Finland</option><option value="US">United States</option><option value="GB">United Kingdom</option><option value="DE">Germany</option><option value="CA">Canada</option><option value="AU">Australia</option></select></label>
+
+<label>Category<select id="genre" aria-label="Chart category" hidden><option value="">All categories</option><option value="1489">News</option><option value="1303">Comedy</option><option value="1487">History</option><option value="1318">Technology</option><option value="1488">True crime</option><option value="1304">Education</option><option value="1545">Sports</option><option value="1324">Society &amp; culture</option></select></label>
+<label>Language<select id="language" aria-label="Preferred language"><option value="">Any language</option><option value="sv">Swedish</option><option value="en">English</option><option value="fi">Finnish</option><option value="no">Norwegian</option><option value="da">Danish</option><option value="de">German</option><option value="fr">French</option></select></label>
+</div></details>
+</form>
+<div id="explore" hidden></div><div role="status" id="feedback"></div><div id="results"></div>
+</div></main>
+<dialog id="add" aria-labelledby="drawerHeading">
+<form id="subscribe">
+<div class="spread"><h2 id="drawerHeading">Add to library</h2><button type="button" id="close" aria-label="Close">×</button></div>
+<div class="drawerBody">
+<div id="podInfo"></div>
+<div id="addFields">
+<label>Monitor<select id="monitor"></select><small id="policyHelp"></small></label>
+<label id="criterionLabel" hidden><span></span><input id="criterion"></label>
+<label>Season folders<select id="seasonMode"><option value="">Use library settings</option><option value="on">On</option><option value="off">Off</option></select></label>
+</div><p role="alert" class="danger" id="addError"></p>
+</div>
+<div class="spread"><button type="button" id="cancelAdd">Cancel</button><button class="primary" id="confirmAdd">Add to library</button></div>
+</form></dialog>
+<aside id="player" aria-label="Now playing" hidden></aside><div role="status" id="notice"></div>
+<script src="/arr-ui.js"></script>
+<script src="/settings.js"></script><script src="/library.js"></script>
+<script src="/enhance.js"></script><script src="/desk.js"></script>
+<script src="/startup.js"></script>
+</html>

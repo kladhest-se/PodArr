@@ -1,0 +1,39 @@
+name: Application updates
+on:
+  push:
+    branches: [master]
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.event_name == 'push' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Build Linux applications
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          ref="${TAG:-$GITHUB_SHA}"
+          [[ "$ref" =~ ^[a-zA-Z0-9._+-]+$ ]] || exit 1
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w -X main.buildRef=$ref" -o "podarr-linux-$arch" .
+          done
+      - name: Publish update assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$TAG" ]; then
+            gh release create "dev-$GITHUB_SHA" --target "$GITHUB_SHA" --prerelease --title "Development $GITHUB_SHA" --notes "Build from master" podarr-linux-{amd64,arm64}
+          else
+            gh release upload "$TAG" podarr-linux-{amd64,arm64}
+          fi

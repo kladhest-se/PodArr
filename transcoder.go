@@ -1,0 +1,687 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+type arrItem struct {
+	Channel, Episode, Title, Base, Path string
+	Size, Modified                      int64
+}
+type arrJob struct {
+	arrItem
+	ID, Op, State, Detail string
+	Percent               int
+	Backup                string
+	Expires               int64
+}
+type arrConfig struct {
+	Finished              string
+	Address, Pair, Prefix string
+	Auto                  bool
+}
+type arrCommand struct {
+	Certificate, Digest string
+	Op, ID              string
+	Config              arrConfig
+}
+type arrQueue struct {
+	pending, origin string
+	deadline        time.Time
+	sync.Mutex
+	loop    bool
+	dir     string
+	Config  arrConfig
+	Jobs    []arrJob
+	Paused  bool
+	cancel  context.CancelFunc
+	running string
+}
+type arrResponse struct {
+	File                  string
+	State, Detail, Digest string
+	Size                  int64
+	Height, Percent       int
+}
+
+func (c arrConfig) client() (*http.Client, string, error) {
+	u, e := url.Parse(c.Address)
+	parts := strings.Split(c.Pair, ".")
+	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(parts) != 3 || parts[0] != arrName || len(parts[2]) < 32 || !filepath.IsAbs(c.Prefix) {
+		return nil, "", errors.New("Check HTTPS URL, media prefix and app-specific pairing code")
+	}
+	der, e := base64.RawURLEncoding.DecodeString(parts[1])
+	if e != nil {
+		return nil, "", errors.New("Invalid certificate")
+	}
+	cert, e := x509.ParseCertificate(der)
+	if e != nil || len(cert.DNSNames) != 1 || (cert.DNSNames[0] != "brokkrmedia" && cert.DNSNames[0] != "transcodejetty" && cert.DNSNames[0] != "arrtranscoder") {
+		return nil, "", errors.New("Invalid certificate")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	transport := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 2 * time.Minute, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &tls.Config{ServerName: cert.DNSNames[0], RootCAs: pool, MinVersion: tls.VersionTLS13}}
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, parts[2], nil
+}
+func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse)) (arrResponse, string, error) {
+	var x arrResponse
+	fail := func(s string) (arrResponse, string, error) { return arrResponse{}, "", errors.New(s) }
+	client, key, e := c.client()
+	if e != nil {
+		return fail(e.Error())
+	}
+	rel, _ := filepath.Rel(c.Prefix, filepath.Join(j.Base, j.Path))
+	share, path, _ := strings.Cut(rel, "/")
+	if j.Op != "test" && (!filepath.IsLocal(rel) || path == "") {
+		return fail("File outside configured NAS prefix")
+	}
+	probe := ""
+	if c.Finished != "" && j.Op == "test" {
+		if !filepath.IsAbs(c.Finished) {
+			return fail("Use an absolute NAS finished folder")
+		}
+		folder, err := os.OpenRoot(c.Finished)
+		if err != nil {
+			return fail("Cannot open finished folder")
+		}
+		defer folder.Close()
+		probe = rand.Text()
+		f, err := folder.OpenFile(".probe-"+probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err != nil {
+			return fail("Cannot write to finished folder")
+		}
+		defer folder.Remove(".probe-" + probe)
+		_, err = f.WriteString(probe)
+		if f.Close() != nil || err != nil || folder.Chmod(".probe-"+probe, 0644) != nil {
+			return fail("Cannot write folder probe")
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"Shared": c.Finished != "", "Probe": probe, "Op": j.Op, "Root": share, "Path": path, "Size": j.Size, "Modified": j.Modified})
+	req, e := http.NewRequestWithContext(ctx, "POST", c.Address+"/v1/job", bytes.NewReader(b))
+	if e != nil {
+		return fail("Invalid server URL")
+	}
+	req.Header.Set("X-Transcode-Client", arrName)
+	req.Header.Set("X-Arr-Client", arrName) // Legacy worker
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	r, e := client.Do(req)
+	if e != nil {
+		return fail("Worker unreachable or certificate mismatch")
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return fail(fmt.Sprintf("Worker rejected request (HTTP %d)", r.StatusCode))
+	}
+	reader := bufio.NewReaderSize(r.Body, 16384)
+	for {
+		line, e := reader.ReadSlice('\n')
+		x = arrResponse{}
+		if e != nil || json.Unmarshal(line, &x) != nil {
+			return fail("Worker disconnected")
+		}
+		if x.State != "Encoding" {
+			break
+		}
+		progress(x)
+	}
+	if probe != "" && x.State == "Connected" && x.File != probe {
+		return fail("Worker does not support shared folders")
+	}
+	if x.State != "Ready" {
+		return x, "", nil
+	}
+	if j.Op != "convert" || x.Size <= 0 || x.Size > j.Size*10+104857600 {
+		return fail("Invalid output size")
+	}
+	var source io.Reader = reader
+	if c.Finished != "" {
+		if !strings.HasPrefix(x.File, "brokkr-") || !strings.HasSuffix(x.File, ".mp4") || filepath.Base(x.File) != x.File {
+			return fail("Invalid finished filename")
+		}
+		folder, err := os.OpenRoot(c.Finished)
+		if err != nil {
+			return fail("Cannot open finished folder")
+		}
+		defer folder.Close()
+		st, err := folder.Lstat(x.File)
+		if err != nil || !st.Mode().IsRegular() || st.Size() != x.Size {
+			return fail("Finished file missing or changed")
+		}
+		finished, err := folder.Open(x.File)
+		if err != nil {
+			return fail("Cannot read finished video")
+		}
+		defer finished.Close()
+		source = finished
+	}
+	progress(arrResponse{State: "Receiving", Percent: 99})
+	root, e := os.OpenRoot(j.Base)
+	if e != nil {
+		return fail("Storage unavailable")
+	}
+	defer root.Close()
+	tmp := filepath.Join(filepath.Dir(j.Path), ".arr-"+rand.Text()+".part")
+	f, e := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return fail("Cannot stage output")
+	}
+	h := sha256.New()
+	_, e = io.CopyN(io.MultiWriter(f, h), source, x.Size)
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil || ce != nil || hex.EncodeToString(h.Sum(nil)) != x.Digest {
+		root.Remove(tmp)
+		return fail("Transfer verification failed")
+	}
+	return x, tmp, nil
+}
+func (q *arrQueue) save() error {
+	b, e := json.Marshal(q)
+	if e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(q.dir, ".arr-config-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(b)
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(f.Name(), filepath.Join(q.dir, "arrtranscoder.json"))
+}
+func (a *App) startArr(dir string) {
+	q := &a.arr
+	q.dir = dir
+	b, e := os.ReadFile(filepath.Join(dir, "arrtranscoder.json"))
+	if e == nil {
+		if json.Unmarshal(b, q) != nil {
+			q.Config = arrConfig{}
+			q.dir = ""
+			return
+		}
+		for i := range q.Jobs {
+			j := &q.Jobs[i]
+			switch j.State {
+			case "Encoding", "Receiving", "Checking", "Waiting":
+				j.State = "Queued"
+			}
+		}
+	} else if !os.IsNotExist(e) {
+		q.dir = ""
+		return
+	}
+	q.Lock()
+	a.startConversionLoopLocked()
+	q.Unlock()
+}
+func (a *App) startConversionLoopLocked() {
+	q := &a.arr
+	if q.loop || (q.Config.Pair == "" && len(q.Jobs) == 0) {
+		return
+	}
+	q.loop = true
+	go func() {
+		for {
+			time.Sleep(3 * time.Second)
+			q.Lock()
+			if q.Config.Pair == "" {
+				pending := false
+				for _, j := range q.Jobs {
+					if j.Backup != "" && j.Expires > 0 {
+						pending = true
+						break
+					}
+				}
+				if !pending {
+					q.loop = false
+					q.Unlock()
+					return
+				}
+			}
+			q.Unlock()
+			a.arrStep()
+		}
+	}()
+}
+func (q *arrQueue) add(item arrItem, op string) {
+	if !filepath.IsLocal(item.Path) || !arrVideo(item.Path) {
+		return
+	}
+	for _, j := range q.Jobs {
+		if j.Base == item.Base && j.Path == item.Path && j.Modified == item.Modified && j.Size == item.Size && j.State != "Cancelled" && j.State != "Failed" {
+			return
+		}
+	}
+	q.Jobs = append(q.Jobs, arrJob{arrItem: item, ID: rand.Text(), Op: op, State: "Queued"})
+}
+func arrVideo(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mp4", ".mkv", ".webm", ".mov", ".m4v":
+		return true
+	}
+	return false
+}
+func (a *App) arrNew(channel, episode string) {
+	q := &a.arr
+	q.Lock()
+	enabled := q.Config.Auto && q.Config.Pair != ""
+	q.Unlock()
+	if !enabled {
+		return
+	}
+	items := a.arrItems(channel, episode)
+	q.Lock()
+	defer q.Unlock()
+	if q.Config.Auto && q.Config.Pair != "" {
+		for _, item := range items {
+			q.add(item, "convert")
+		}
+		if q.save() != nil {
+			q.Paused = true
+		}
+	}
+}
+func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) {
+	q := &a.arr
+	if q.dir == "" {
+		http.Error(w, "Cannot read BrokkrMedia queue", 503)
+		return
+	}
+	var items []arrItem
+	if c.Op == "scan" {
+		q.Lock()
+		linked := q.Config.Pair != ""
+		q.Unlock()
+		if linked {
+			items = a.arrItems("", "")
+		}
+	}
+	q.Lock()
+	defer q.Unlock()
+	fail := func(s string) { http.Error(w, s, 400) }
+	previous := q.Config
+	note := ""
+	switch c.Op {
+	case "register":
+		address := strings.TrimRight(strings.TrimSpace(c.Config.Address), "/")
+		u, e := url.Parse(address)
+		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			fail("Enter the HTTPS worker address")
+			return
+		}
+		if q.running != "" {
+			fail("Pause conversions first")
+			return
+		}
+		q.pending = rand.Text() + rand.Text()
+		q.origin = address
+		q.deadline = time.Now().Add(5 * time.Minute)
+		json.NewEncoder(w).Encode(map[string]string{"Digest": fmt.Sprintf("%x", sha256.Sum256([]byte(q.pending))), "ID": arrName})
+		return
+	case "linked":
+		json.NewEncoder(w).Encode(map[string]bool{"Linked": q.Config.Pair != ""})
+		return
+	case "status":
+	case "test", "save":
+		cfg := c.Config
+		cfg.Address = strings.TrimRight(strings.TrimSpace(cfg.Address), "/")
+		cfg.Pair = strings.TrimSpace(cfg.Pair)
+		if c.Certificate != "" {
+			if q.pending == "" || q.origin != cfg.Address || time.Now().After(q.deadline) || c.Digest != fmt.Sprintf("%x", sha256.Sum256([]byte(q.pending))) {
+				fail("Registration expired. Connect again.")
+				return
+			}
+			cfg.Pair = arrName + "." + c.Certificate + "." + q.pending
+		}
+		if cfg.Pair == "" {
+			cfg.Pair = q.Config.Pair
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 15*time.Second)
+		defer cancel()
+		q.Unlock()
+		x, _, e := cfg.call(ctx, arrJob{Op: "test"}, nil)
+		q.Lock()
+		if e != nil {
+			fail(e.Error())
+			return
+		}
+		if x.State != "Connected" {
+			if x.Detail != "" {
+				fail(x.Detail)
+			} else {
+				fail("Test failed")
+			}
+			return
+		}
+		note = x.Detail
+		if c.Op == "save" {
+			if q.running != "" {
+				fail("Pause active conversion before changing server")
+				return
+			}
+			if q.Config.Pair == "" && len(q.Jobs) == 0 {
+				q.Paused = false
+			}
+			q.Config = cfg
+			q.pending = ""
+		}
+	case "disconnect":
+		if q.running != "" {
+			fail("Pause first")
+			return
+		}
+		q.pending = ""
+		q.Config = arrConfig{}
+		q.Paused = true
+	case "scan":
+		if q.Config.Pair == "" {
+			fail("Connect a worker first")
+			return
+		}
+		for _, item := range items {
+			q.add(item, "scan")
+		}
+	case "pause":
+		q.Paused = true
+		if q.cancel != nil {
+			q.cancel()
+		}
+	case "resume":
+		q.Paused = false
+	case "convert", "cancel", "retry", "first":
+		for i := range q.Jobs {
+			j := &q.Jobs[i]
+			if j.ID != c.ID && !(c.ID == "all" && c.Op == "convert") {
+				continue
+			}
+			switch c.Op {
+			case "convert":
+				if j.State == "Eligible" {
+					j.Op = "convert"
+					j.State = "Queued"
+				}
+			case "cancel":
+				if j.State == "Queued" || j.State == "Waiting" || j.ID == q.running {
+					j.State = "Cancelled"
+					if j.ID == q.running && q.cancel != nil {
+						q.cancel()
+					}
+				}
+			case "retry":
+				if j.State == "Failed" || j.State == "Cancelled" {
+					j.State = "Queued"
+					j.Detail = ""
+				}
+			case "first":
+				if j.State == "Queued" || j.State == "Waiting" {
+					job := *j
+					copy(q.Jobs[1:i+1], q.Jobs[:i])
+					q.Jobs[0] = job
+				}
+				break
+			}
+		}
+	default:
+		fail("Unknown command")
+		return
+	}
+	if c.Op != "status" && c.Op != "test" && q.save() != nil {
+		q.Paused = true
+		q.Config = previous
+		fail("Cannot save queue")
+		return
+	}
+	if c.Op == "save" {
+		a.startConversionLoopLocked()
+	}
+	cfg := q.Config
+	cfg.Pair = ""
+	json.NewEncoder(w).Encode(map[string]any{"Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
+}
+func (a *App) arrStep() {
+	q := &a.arr
+	q.Lock()
+	for i := range q.Jobs {
+		j := &q.Jobs[i]
+		if j.Backup != "" && j.Expires > 0 && time.Now().Unix() >= j.Expires {
+			if root, e := os.OpenRoot(j.Base); e == nil {
+				st, e := root.Lstat(j.Backup)
+				if e == nil && st.Mode().IsRegular() && st.ModTime().UnixNano() == j.Modified && st.Size() == j.Size && filepath.Base(j.Backup) == ".arr-"+j.ID+".bak" && root.Remove(j.Backup) == nil {
+					j.Backup = ""
+					q.save()
+				}
+				root.Close()
+			}
+		}
+	}
+	if q.Paused || q.Config.Pair == "" {
+		q.Unlock()
+		return
+	}
+	var job arrJob
+	for _, j := range q.Jobs {
+		if j.State == "Queued" || j.State == "Waiting" {
+			job = j
+			break
+		}
+	}
+	if job.ID == "" {
+		q.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
+	defer cancel()
+	q.running = job.ID
+	q.cancel = cancel
+	cfg := q.Config
+	q.Unlock()
+	update := func(x arrResponse) {
+		q.Lock()
+		defer q.Unlock()
+		for i := range q.Jobs {
+			j := &q.Jobs[i]
+			if j.ID == job.ID && j.State != "Cancelled" {
+				j.State = x.State
+				j.Percent = x.Percent
+				if x.Detail != "" {
+					j.Detail = x.Detail
+				}
+				break
+			}
+		}
+	}
+	update(arrResponse{State: "Checking"})
+	x, tmp, e := cfg.call(ctx, job, update)
+	if tmp != "" {
+		defer func() {
+			if r, err := os.OpenRoot(job.Base); err == nil {
+				defer r.Close()
+				r.Remove(tmp)
+			}
+		}()
+	}
+	q.Lock()
+	if ctx.Err() == nil && e == nil && tmp != "" {
+		q.Unlock()
+		e = a.arrInstall(job, tmp, x)
+		q.Lock()
+		if e == nil {
+			if cfg.Finished != "" && x.File != "" {
+				if folder, err := os.OpenRoot(cfg.Finished); err == nil {
+					if folder.Remove(x.File) != nil {
+						x.Detail += " · Finished copy retained"
+					}
+					folder.Close()
+				}
+			}
+			x.State = "Complete"
+			x.Percent = 100
+		}
+	}
+	for i := range q.Jobs {
+		j := &q.Jobs[i]
+		if j.ID != job.ID {
+			continue
+		}
+		if x.State == "Complete" && tmp != "" && e == nil {
+			j.Backup = filepath.Join(filepath.Dir(job.Path), ".arr-"+job.ID+".bak")
+			j.Expires = time.Now().Add(24 * time.Hour).Unix()
+		} else if j.State == "Cancelled" {
+			break
+		} else if q.Paused || ctx.Err() == context.Canceled {
+			x.State = "Queued"
+			x.Detail = "Paused"
+		} else if e != nil {
+			x.State = "Failed"
+			x.Detail = e.Error()
+		}
+		j.State = x.State
+		j.Detail = x.Detail
+		j.Percent = x.Percent
+		break
+	}
+	q.running = ""
+	q.cancel = nil
+	if q.save() != nil {
+		q.Paused = true
+	}
+	q.Unlock()
+	if x.State == "Waiting" {
+		time.Sleep(12 * time.Second)
+	}
+}
+
+func arrSwap(j arrJob, tmp string, x arrResponse, commit func(string, os.FileInfo) error) error {
+	root, e := os.OpenRoot(j.Base)
+	if e != nil {
+		return e
+	}
+	defer root.Close()
+	st, e := root.Lstat(j.Path)
+	if e != nil || !st.Mode().IsRegular() || st.ModTime().UnixNano() != j.Modified || st.Size() != j.Size {
+		return errors.New("Original changed during conversion")
+	}
+	fresh, e := root.Lstat(tmp)
+	if e != nil || !fresh.Mode().IsRegular() || fresh.Size() != x.Size {
+		return errors.New("Staged copy missing")
+	}
+	if e = root.Chmod(tmp, st.Mode().Perm()&0666); e != nil {
+		return e
+	}
+	target := strings.TrimSuffix(j.Path, filepath.Ext(j.Path)) + ".mp4"
+	if strings.EqualFold(filepath.Ext(j.Path), ".mp4") {
+		target = j.Path
+	}
+	backup := filepath.Join(filepath.Dir(j.Path), ".arr-"+j.ID+".bak")
+	if e = root.Link(j.Path, backup); e != nil {
+		return errors.New("Cannot retain original backup")
+	}
+	if target == j.Path {
+		e = root.Rename(tmp, target)
+	} else {
+		e = root.Link(tmp, target)
+		if e == nil {
+			if e = root.Remove(j.Path); e != nil {
+				root.Remove(target)
+			}
+		}
+	}
+	if e != nil {
+		root.Remove(backup)
+		return errors.New("Cannot install MP4. Check permissions and naming conflicts")
+	}
+	if e = commit(target, fresh); e != nil {
+		if target == j.Path {
+			root.Rename(backup, j.Path)
+		} else if root.Link(backup, j.Path) == nil {
+			root.Remove(target)
+			root.Remove(backup)
+		}
+		return errors.New("Library update failed. Check original and backup")
+	}
+	return nil
+}
+
+const arrName = "podarr"
+
+func (a *App) arrItems(channel, episode string) []arrItem {
+	a.Lock()
+	defer a.Unlock()
+	var list []arrItem
+	for _, c := range a.channels {
+		if channel != "" && c.ID != channel || c.Kind != "Video" {
+			continue
+		}
+		base := c.Base
+		if base == "" {
+			base = a.media.Name()
+		}
+		for _, v := range c.Episodes {
+			if episode != "" && v.ID != episode || v.Status != "Downloaded" || !arrVideo(v.File) || v.Managed == 0 {
+				continue
+			}
+			list = append(list, arrItem{c.ID, v.ID, c.Title + " · " + v.Title, base, v.File, v.Size, v.Managed})
+		}
+	}
+	return list
+}
+func (a *App) arrInstall(j arrJob, tmp string, x arrResponse) error {
+	a.Lock()
+	defer a.Unlock()
+	c := a.find(j.Channel)
+	if c == nil {
+		return errors.New("Podcast removed")
+	}
+	base := c.Base
+	if base == "" {
+		base = a.media.Name()
+	}
+	v := c.episode(j.Episode)
+	if v == nil || base != j.Base || v.File != j.Path || v.Managed != j.Modified || v.Status != "Downloaded" {
+		return errors.New("Library item changed")
+	}
+	return arrSwap(j, tmp, x, func(path string, st os.FileInfo) error {
+		old := *v
+		v.File = path
+		v.Size = st.Size()
+		v.Received = v.Size
+		v.Managed = st.ModTime().UnixNano()
+		if err := a.save(); err != nil {
+			*v = old
+			return err
+		}
+		go a.notifyMedia(c.Title+" · "+v.Title, "Downloaded", c.Kind)
+		return nil
+	})
+}

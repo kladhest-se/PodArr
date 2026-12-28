@@ -1,0 +1,61 @@
+[
+  {
+    "step_title": "PodArr account",
+    "invalid_next_disabled_v2": true,
+    "items": [
+      {
+        "desc": "Leave both password fields blank to skip sign-in on a fresh install. Anyone who can reach PodArr will have full access. Use only on a trusted network. To require sign-in, choose a password of 12 to 256 characters. Existing credentials are preserved when fields are blank."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_user",
+            "desc": "Username",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[A-Za-z0-9_.-]{0,48}$/",
+                "errorText": "Use letters, numbers, periods, underscores or hyphens."
+              }
+            },
+            "defaultValue": "admin"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_pass",
+            "desc": "Password (optional)",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_confirm",
+            "desc": "Confirm password",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "DSM permissions and launch",
+    "invalid_next_disabled_v2": true,
+    "items": [
+      {
+        "desc": "DSM creates or reuses the download-podarr share. The sc-podarr system user gets read/write access to the whole share. Audio and Video folders hold downloads. Open PodArr from the DSM menu on HTTPS port 18474. A self-signed certificate is generated on first start."
+      }
+    ]
+  }
+]

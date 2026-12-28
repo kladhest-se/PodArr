@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+umask 077
+dir="${SYNOPKG_PKGVAR:?}"
+bin="${SYNOPKG_PKGDEST:?}/bin"
+pidfile="$dir/podarr.pid"
+running() {
+  test -s "$pidfile" || return 1
+  pid=$(cat "$pidfile")
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  test "$pid" -gt 1 && kill -0 "$pid" 2>/dev/null && {
+    exe=$(readlink "/proc/$pid/exe") || return 1
+    case "$exe" in
+      "$(readlink -f "$dir")"/app-updates/*/*) test -x "$exe" ;;
+      */qemu-x86_64*) tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$bin/podarr" ;;
+      *) test "$exe" = "$(readlink -f "$bin/podarr")" ;;
+    esac
+  }
+}
+case "$1" in
+  start)
+    if running; then exit 0; fi
+    export PODARR_DSM=1 PODARR_DATA="$dir" HOME="$dir"
+    ffbin=/var/packages/ffmpeg8/target/bin
+    for tool in ffmpeg8 ffprobe8; do
+      [ -x "$ffbin/$tool" ] || { echo "SynoCommunity FFmpeg 8 missing $tool" >&2; exit 1; }
+    done
+    mkdir -p "$dir/runtime" "$dir/tools"
+    export TMPDIR="$dir/runtime" PATH="$bin:$dir/tools:$ffbin:/usr/local/bin:/usr/bin:/bin"
+    unset wizard_pass wizard_confirm
+    share=/var/packages/PodArr/shares/download-podarr
+    if [ ! -d "$share" ]; then
+      set -- /volume[0-9]*/download-podarr
+      [ "$#" -eq 1 ] && [ -d "$1" ] && [ ! -L "$1" ] || { echo "Cannot locate download-podarr" >&2; exit 1; }
+      share="$1"
+    fi
+    [ -w "$share" ] || { echo "Grant sc-podarr write access to download-podarr" >&2; exit 1; }
+    export PODARR_MEDIA="$share"
+    cd "$dir"
+    "$bin/podarr" </dev/null >>"$dir/service.log" 2>&1 &
+    echo "$!" > "$pidfile"
+    sleep 2
+    running
+    ;;
+  stop)
+    if running; then
+      kill "$pid"
+      for i in 1 2 3 4 5; do running || exit 0; sleep 1; done
+      if running; then exit 1; fi
+    fi
+    exit 0 ;;
+  status) if running; then exit 0; else exit 3; fi ;;
+  *) exit 1 ;;
+esac

@@ -1,0 +1,16 @@
+{
+  ".url": {
+    "com.podarr.app": {
+      "title": "PodArr",
+      "desc": "Manage podcast subscriptions and downloads",
+      "icon": "images/podarr-{0}.png",
+      "type": "url",
+      "protocol": "https",
+      "port": "18474",
+      "url": "/",
+      "allUsers": false,
+      "grantPrivilege": "admin",
+      "advanceGrantPrivilege": true
+    }
+  }
+}

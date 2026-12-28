@@ -1,0 +1,1299 @@
+// Shared by PodArr and PlayArr. Keep this file and arr-ui.css together.
+const arrUI=(()=>{
+ function greeting(count,noun,resume){
+  const h=new Date().getHours()
+  return '<div class="arrWelcome"><strong>Good '+(h<12?'morning':h<18?'afternoon':'evening')+'</strong><span>'+count+' '+noun+(count===1?'':'s')+' in your library'+(resume?' · '+resume+' in progress':'')+'</span></div>'
+ }
+ function loading(){
+  return '<div class="arrLoading" role="status" aria-label="Loading recommendations">'+'<i></i>'.repeat(8)+'</div>'
+ }
+ function feature(host,card,title,source,src){
+  if(!src||host.querySelector('.arrFeature'))return
+  const b=document.createElement('button')
+  b.type='button';b.className='arrFeature'
+  b.innerHTML='<img alt="" referrerpolicy="no-referrer"><span><small>Featured</small><strong></strong><span></span></span>'
+  const img=b.firstChild
+  img.onerror=()=>b.remove()
+  // A second, blurred copy also colors banners for cross-origin artwork.
+  img.onload=()=>{
+   const haze=img.cloneNode()
+   haze.className='arrHaze'
+   b.prepend(haze)
+  }
+  img.src=src
+  b.querySelector('strong').textContent=title
+  b.lastChild.lastChild.textContent=source
+  b.onclick=()=>{b.focus({preventScroll:true});card.click()}
+  host.prepend(b)
+ }
+ // Sample local artwork only. Remote artwork uses the theme accent.
+ document.addEventListener('load',e=>{
+  const img=e.target
+  if(!(img instanceof HTMLImageElement))return
+  const host=img.closest('.hero,.arrFeature,#nowPane')
+  if(!host||img.classList.contains('arrHaze')||!(img.currentSrc.startsWith(location.origin+'/')||img.currentSrc.startsWith('data:image/')))return
+  try{
+   const canvas=document.createElement('canvas')
+   canvas.width=canvas.height=12
+   const ctx=canvas.getContext('2d')
+   ctx.drawImage(img,0,0,12,12)
+   const data=ctx.getImageData(0,0,12,12).data
+   let r=0,g=0,b=0,sum=0
+   for(let i=0;i<data.length;i+=4){
+    const w=data[i+3]*(1+Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2]))
+    r+=w*data[i];g+=w*data[i+1];b+=w*data[i+2];sum+=w
+   }
+   if(sum)host.style.setProperty('--cover-tone','rgb('+[r,g,b].map(n=>Math.round(n/sum)).join(',')+')')
+  }catch{/* An artwork redirect may prevent canvas access. */}
+ },true)
+ document.addEventListener('pointerover',e=>{
+  const b=e.target.closest('button[aria-label]')
+  if(b&&!b.title&&!b.textContent.trim().match(/[a-z]{2}/i))b.title=b.getAttribute('aria-label')
+ })
+ function controls(p){
+  if(p.tagName!=='AUDIO')return
+  const bar=document.createElement('section')
+  bar.className='arrTransport'
+  bar.innerHTML='<button type="button"></button><time></time><input type="range" min="0" step="1" value="0" aria-label="Seek"><time></time><button type="button"></button><input type="range" aria-label="Volume" min="0" max="1" step=".01">'
+  const [toggle,elapsed,seek,duration,mute,volume]=bar.children
+  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+  function label(b,text,symbol){
+   b.title=text;b.setAttribute('aria-label',text);b.textContent=symbol
+  }
+  function position(){
+   const end=Number.isFinite(p.duration)?p.duration:0
+   seek.disabled=!end;seek.max=end;seek.value=p.currentTime
+   elapsed.textContent=clock(p.currentTime);duration.textContent=end?clock(end):'–:––'
+   seek.setAttribute('aria-valuetext',elapsed.textContent+' of '+duration.textContent)
+   seek.style.setProperty('--played',(end?100*p.currentTime/end:0)+'%')
+  }
+  function state(){
+   label(toggle,p.paused?'Play':'Pause',p.paused?'▶':'Ⅱ')
+   volume.value=p.muted?0:p.volume
+   label(mute,+volume.value?'Mute':'Unmute','')
+   const waves=+volume.value?'M15 8q4 4 0 8m3-11q7 7 0 14':'M16 9l6 6m0-6-6 6'
+   mute.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z '+waves+'"/></svg>'
+  }
+  toggle.onclick=()=>p.paused?p.play().catch(state):p.pause()
+  seek.oninput=()=>{p.currentTime=+seek.value;position()}
+  mute.onclick=()=>{if(!p.volume){p.volume=1;p.muted=false}else p.muted=!p.muted}
+  volume.oninput=()=>{p.muted=false;p.volume=+volume.value}
+  for(const name of ['durationchange','timeupdate','loadedmetadata'])p.addEventListener(name,position)
+  for(const name of ['play','pause','volumechange'])p.addEventListener(name,state)
+  position();state();p.after(bar)
+  p.controls=false;p.hidden=true
+ }
+ return {greeting,loading,feature,controls}
+})()
+// Keep the popover aligned while lists scroll and restore keyboard focus.
+document.addEventListener('click',e=>{
+ const trigger=e.target.closest('.arrMore')
+ if(!trigger){
+  const menu=e.target.closest('.arrMenu')
+  if(menu?.matches(':popover-open'))menu.hidePopover()
+  return
+ }
+ const menu=trigger.nextElementSibling
+ if(menu.matches(':popover-open'))return menu.hidePopover()
+ const events=new AbortController()
+ const signal=events.signal
+ function place(){
+  const rect=trigger.getBoundingClientRect()
+  if(!trigger.isConnected||rect.bottom<0||rect.top>innerHeight){
+   events.abort()
+   if(menu.matches(':popover-open'))menu.hidePopover()
+   return
+  }
+  menu.style.left=Math.max(6,Math.min(innerWidth-menu.offsetWidth-6,rect.right-menu.offsetWidth))+'px'
+  menu.style.top=(rect.bottom+menu.offsetHeight+6>innerHeight?Math.max(6,rect.top-menu.offsetHeight-4):rect.bottom+4)+'px'
+ }
+ menu.addEventListener('beforetoggle',ev=>{
+  if(ev.newState==='closed'){events.abort();trigger.setAttribute('aria-expanded','false')}
+ },{signal})
+ menu.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'){ev.preventDefault();menu.hidePopover();trigger.focus({preventScroll:true});return}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(ev.key))return
+  ev.preventDefault()
+  const items=[...menu.querySelectorAll('button:enabled')]
+  const i=items.indexOf(document.activeElement)
+  items[ev.key==='Home'?0:ev.key==='End'?items.length-1:(i+items.length+(ev.key==='ArrowDown'?1:-1))%items.length]?.focus()
+ },{signal})
+ menu.showPopover({source:trigger})
+ trigger.setAttribute('aria-expanded','true')
+ place()
+ document.addEventListener('scroll',place,{capture:true,passive:true,signal})
+ window.addEventListener('resize',place,{signal})
+ menu.querySelector('button')?.focus({preventScroll:true})
+})
+arrUI.more=buttons=>buttons&&typeof HTMLElement.prototype.showPopover==='function'
+ ?'<button class="arrMore" aria-expanded="false" type="button" aria-label="More episode actions">•••</button><div class="arrMenu" popover>'+buttons+'</div>'
+ :buttons
+arrUI.resolutions=(current=0)=>[...new Set([0,360,480,720,1080,1440,2160,current||0])]
+ .sort((a,b)=>a-b).map(n=>[n,n?'Up to '+n+'p':'Best available'])
+
+// A shelf without overflow needs no paging controls.
+arrUI.shelf=(track,title)=>{
+ const heading=track.previousElementSibling
+ const steps=document.createElement('span')
+ steps.className='arrSteps'
+ heading.append(steps)
+ for(const dir of [-1,1]){
+  const button=document.createElement('button')
+  button.type='button'
+  button.setAttribute('aria-label',(dir<0?'Previous ':'Next ')+title)
+  button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+(dir<0?'M15 5l-7 7 7 7':'M9 5l7 7-7 7')+'"/></svg>'
+  button.onclick=()=>track.scrollBy({left:dir*track.clientWidth*.85,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+  steps.append(button)
+ }
+ function update(){
+  const end=track.scrollWidth-track.clientWidth
+  steps.hidden=end<=1
+  steps.firstChild.disabled=track.scrollLeft<=1
+  steps.lastChild.disabled=track.scrollLeft>=end-1
+ }
+ track.addEventListener('scroll',update,{passive:true})
+ const resize=new ResizeObserver(update)
+ resize.observe(track)
+ new MutationObserver(update).observe(track,{childList:true})
+ requestAnimationFrame(update)
+}
+
+function libraryReview({pod,source,tracks,drawer,read,write,played,position,artwork},page){
+ const html=`
+ <div class="audit">
+ <div role="status"></div>
+ <div class="auditBar"><input aria-label="Search collection" type="search" placeholder="Search titles, tags, genres…"><select aria-label="Filter library"></select><button data-save>Save collection</button></div>
+ <div class="auditBar" data-saved></div>
+ <details><summary>Playback sync · Plex and Jellyfin</summary>
+ <div data-mappings></div><p data-report role="status"></p><p>Sync uses your download folder automatically. Compare files previews exact paths. Saved links and unique metadata matches also work during sync.</p>
+ <div class="auditBar"><select aria-label="Media server"><option>Plex</option><option>Jellyfin</option></select><button data-find>Find libraries</button></div>
+ <fieldset hidden><label>Library<select data-lib></select></label><label>Jellyfin user<select data-user></select></label>
+ <label>Download folder<select data-root></select></label>
+ <details data-override><summary>Different server path</summary><label>Server folder (optional)<input data-map list="remotePaths"></label><datalist id="remotePaths"></datalist><small>Only needed when the same files appear at a different path, for example in Docker.</small></details>
+ <button data-check>Compare files</button></fieldset>
+ <p role="status" data-note></p><button hidden data-sync>Import progress</button><div data-options hidden><label>Check for changes<select data-minutes><option value="1">Every minute</option><option value="5" selected>Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></label><button class="primary" data-enable>Enable two-way sync</button><small>One shared playback profile per app. Only connect your own accounts. For podcasts, enable track progress on Plex.</small></div><div data-files></div></details>
+ <label>Poster size <input type="range" min="110" max="260" step="10" value="${read('poster',160)||160}"></label>
+ <div data-rows></div></div>`
+ const d=page||drawer('Library review',html)
+ if(page)page.innerHTML=html
+ const $=s=>d.querySelector(s),btn=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+ const filter=$('select'),search=$('input'),saved=read('collections',[])
+ const fmt=n=>n>=2**30?(n/2**30).toFixed(2)+' GiB':Math.ceil(n/2**20)+' MiB'
+ const seen=new Map(),files=[],roots=new Set()
+ const rows=source().map(c=>{
+  const all=tracks(c)||[],flags=[],name=c.Title||'',ids=c.Details?.Externals||{}
+  const signatures=[c.Kind+' '+name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')]
+  if(ids.TheTVDB)signatures.push('tvdb:'+ids.TheTVDB)
+  if(pod&&c.Source)signatures.push('feed:'+c.Source)
+  for(const s of signatures)seen.set(s,(seen.get(s)||0)+1)
+  if(!artwork(c.ID)&&!(c.CustomArt||c.DirectoryArt||c.Art||c.Avatar||c.Details?.Image?.Medium))flags.push('Missing artwork')
+  if(pod?!c.Author:(!ids.TheTVDB&&c.Kind==='TV Shows'))flags.push('Missing metadata')
+  if(all.some(v=>v.Missing||v.Status==='Failed'))flags.push('Missing or failed')
+  if(all.some(v=>v.Status==='Downloaded'&&!played(c,v)))flags.push('Unfinished')
+  let bytes=0,n=0,days=Infinity
+  for(const v of all){
+   if(v.Status!=='Downloaded'){
+    if(v.Expires){const diff=Math.ceil((Date.parse(v.Expires)-Date.parse(new Date().toISOString().slice(0,10)))/86400000);if(diff>=0)days=Math.min(days,diff)}
+    continue
+   }
+   bytes+=Number(pod?v.Size:v.Bytes)||0;n++
+   const path=pod?v.File:v.LocalPath&&[c.Folder,v.LocalPath].join('/')
+   if(path){const base=c.Base||(pod?prefs[c.Kind]?.Root:destination(c))||'Default';roots.add(base);files.push({c,v,path,base})}
+  }
+  if(days<=7)flags.push('Expires within a week')
+  return {c,name,flags,bytes,n,days,signatures,text:[name,c.Author,c.Tags,c.Language,c.Details?.Language,c.Details?.Genres,c.Kind,pod?'':service(c)].join(' ').toLowerCase()}
+ }).sort((a,b)=>b.bytes-a.bytes)
+ if(page){
+  const section=$('.audit details')
+  section.open=true;section.className='mediaServer'
+  $('.audit').replaceChildren(section)
+  section.querySelector('summary').textContent='Playback sync'
+ }else{
+ const duplicates=new Map(),duplicateShows=new Set()
+ for(const f of files){
+  const size=Number(pod?f.v.Size:f.v.Bytes)
+  const title=(f.v.Title||'').trim().toLowerCase()
+  const keys=['path:'+f.base+'/'+f.path]
+  if(size>0&&title)keys.push('episode:'+title+'|'+size)
+  for(const key of keys){
+   const other=duplicates.get(key)
+   if(other){for(const x of [other,f])duplicateShows.add(x.c.ID)}
+   else duplicates.set(key,f)
+  }
+ }
+ for(const r of rows)if(duplicateShows.has(r.c.ID))r.flags.push('Repeated file or episode')
+ for(const r of rows)if(!r.c.Monitor)r.flags.push('Unmonitored')
+ for(const r of rows)if(r.signatures.some(s=>seen.get(s)>1))r.flags.push('Possible duplicate')
+ for(const option of ['All titles','Missing artwork','Missing metadata','Possible duplicate','Repeated file or episode','Unmonitored','Missing or failed','Unfinished',...(pod?[]:['Expires within a week'])])filter.add(new Option(option))
+ function paint(){
+  const list=rows.filter(r=>r.text.includes(search.value.trim().toLowerCase())&&(!filter.selectedIndex||r.flags.includes(filter.value)))
+  $('[role=status]').textContent=list.length+(list.length===1?' title':' titles')+' · '+list.reduce((n,r)=>n+r.n,0)+' downloaded · '+fmt(list.reduce((n,r)=>n+r.bytes,0))
+  const host=$('[data-rows]');host.replaceChildren()
+  if(!list.length)host.textContent='No titles match these filters.'
+  for(const {c,name,n,bytes,flags,days} of list){
+   const el=document.createElement('article'),label=document.createElement('div'),meta=document.createElement('small')
+   label.textContent=name;meta.textContent=[n+' files',fmt(bytes),...flags.map(f=>f.startsWith('Expires')?'Expires '+(days? 'in '+days+'d':'today'):f)].join(' · ')
+   label.append(meta)
+   el.append(label,btn(pod?'Edit':c.Kind==='TV Shows'||c.Kind==='Movies'?'Fix match':'Edit',()=>{d.close();if(pod)editor(c);else configureItem(c,false,true)}))
+   host.append(el)
+  }
+ }
+ function collections(){
+  const bar=$('[data-saved]');bar.replaceChildren()
+  saved.forEach(({name,q,f},i)=>{
+   const remove=btn('×',()=>{saved.splice(i,1);write('collections',saved);collections()})
+   remove.setAttribute('aria-label','Remove '+name)
+   bar.append(btn(name,()=>{search.value=q;filter.value=f;paint()}),remove)
+  })
+ }
+ $('[data-save]').onclick=()=>{const name=prompt('Collection name',search.value||filter.value)?.trim();if(name){saved.push({name,q:search.value,f:filter.value});write('collections',saved);collections()}}
+ search.oninput=filter.onchange=paint;paint();collections()
+ $('[type=range]').oninput=e=>{write('poster',+e.target.value);document.body.style.setProperty('--review-size',e.target.value+'px');document.body.classList.add('sized')}
+ }
+ const server=$('details select'),lib=$('[data-lib]'),user=$('[data-user]'),local=$('[data-root]'),map=$('[data-map]'),note=$('[data-note]'),out=$('[data-files]'),sync=$('[data-sync]'),fields=$('fieldset')
+ const query=Index=>pod?api('mediaIndex',{Index}):api('media-index',Index)
+ const norm=s=>s.replaceAll('\\','/').replace(/\/+/g,'/').replace(/\/$/,'')
+ let data,epoch=0
+ function clear(){epoch++;sync.hidden=true;$('[data-options]').hidden=true;out.replaceChildren();note.textContent='';fields.disabled=false}
+ function reset(){clear();fields.hidden=true}
+ server.onchange=reset
+ for(const root of roots)local.add(new Option(root))
+ const syncHost=$('[data-mappings]'),syncMsg=$('[data-report]'),enabler=$('[data-enable]')
+ const requestSync=q=>pod?api('playbackSync',{Sync:q}):api('playback-sync',q)
+ const describe=m=>(m.Played?'Played':'Unplayed')+(m.MS?' · '+Math.floor(m.MS/60000)+':'+String(Math.floor(m.MS/1000)%60).padStart(2,'0'):'')
+ function renderLinks(el,review,action){
+  const search=document.createElement('input'),list=document.createElement('div')
+  search.type='search';search.placeholder='Filter by file or match method';search.setAttribute('aria-label',search.placeholder)
+  const rows=[...(review.Rows||[])].sort((a,b)=>Number(!!a.ID)-Number(!!b.ID))
+  const options=review.Options||[]
+  function paintRows(limit=30){
+   list.replaceChildren()
+   const q=search.value.toLowerCase()
+   const filtered=rows.filter(x=>[x.Path,x.Target,x.Method].join(' ').toLowerCase().includes(q))
+   if(!filtered.length)list.textContent='No matching files.'
+   for(const row of filtered.slice(0,limit)){
+    const card=document.createElement('div'),label=document.createElement('strong'),target=document.createElement('small')
+    card.className='mediaLink';label.textContent=row.Path
+    target.textContent=row.Method+(row.ID?' · '+row.Target+' · ID '+row.ID:'')
+    card.append(label,target)
+    const Key=row.Key
+    if(row.ID)card.append(btn('Unlink',()=>action('unlink',{Key})))
+    else if(row.Method==='Excluded')card.append(btn('Allow matching',()=>action('auto',{Key})))
+    else if(options.length){
+     const details=document.createElement('details'),summary=document.createElement('summary')
+     const find=document.createElement('input'),select=document.createElement('select')
+     summary.textContent=row.Suggest?'Review suggested match':'Choose server file'
+     find.type='search';find.placeholder='Search server files';find.setAttribute('aria-label',find.placeholder)
+     select.setAttribute('aria-label','Server file for '+row.Path)
+     const link=btn('Link file',async()=>{
+      const v=options.find(x=>x.ID===select.value)
+      if(v&&await arrConfirm('Link file','Sync playback for these files on the next check?\n\n'+row.Path+'\n↔ '+ (v.Path||v.Title||v.ID)))action('link',{Key,Target:v.ID,TargetPath:v.Path})
+     })
+     function results(){
+      const query=find.value.toLowerCase()
+      const choices=options.filter(x=>(x.Path+' '+x.Title+' '+x.ID).toLowerCase().includes(query)).slice(0,60)
+      const suggested=!query&&options.find(x=>x.ID===row.Suggest)
+      if(suggested&&!choices.includes(suggested))choices.unshift(suggested)
+      select.replaceChildren(new Option('Choose a file',''),...choices.map(x=>new Option((x.Path||x.Title||'Server item')+' · '+x.ID,x.ID)))
+      select.value=suggested?suggested.ID:'';link.disabled=!select.value
+     }
+     details.ontoggle=()=>{if(details.open&&!select.length)results()}
+     find.oninput=results;select.onchange=()=>link.disabled=!select.value
+     details.append(summary,find,select,link);card.append(details)
+    }
+    list.append(card)
+   }
+   if(filtered.length>limit)list.append(btn('Show more',()=>paintRows(limit+30)))
+  }
+  search.oninput=()=>paintRows();paintRows();el.append(search,list)
+ }
+ function showMappings(list){
+  syncHost.replaceChildren()
+  if(!list?.length)syncHost.textContent='No libraries connected for playback sync.'
+  for(const entry of list||[]){
+   const el=document.createElement('section'),buttons=document.createElement('div')
+   buttons.className='auditBar'
+   const text=(tag,s)=>{const a=document.createElement(tag);a.textContent=s;el.append(a)}
+   text('b',entry.Label+' · '+(entry.Paused?'Paused':'Every '+entry.Minutes+' min'))
+   text('small',(entry.Host?entry.Host+' · ':'')+entry.Local+(entry.Remote!==entry.Local?' ↔ '+entry.Remote:''))
+   text('small',entry.Checked?new Date(entry.Checked*1000).toLocaleString()+' · '+entry.Matched+' matched · '+entry.Imported+' received · '+entry.Exported+' sent · '+entry.Skipped+' unmatched':'Waiting for first check')
+   if(entry.Error)text('p',entry.Error)
+   const action=(Op,extra={})=>changeSync({Op,ID:entry.ID,...extra})
+   const interval=$('[data-minutes]').cloneNode(true)
+   interval.removeAttribute('data-minutes');interval.value=entry.Minutes
+   interval.setAttribute('aria-label','Sync interval for '+entry.Label)
+   interval.onchange=()=>action('interval',{Minutes:Number(interval.value)})
+   buttons.append(interval,btn('Review matches',()=>action('inspect')))
+   if(!entry.Paused)buttons.append(btn('Sync now',()=>action('run')))
+   buttons.append(btn(entry.Paused?'Resume':'Pause',()=>action(entry.Paused?'resume':'pause')),btn('Disconnect',async()=>{if(await arrConfirm('Disconnect','Stop syncing '+entry.Label+'? Playback history will be kept.'))action('remove')}))
+   el.append(buttons)
+   if(entry.Review)renderLinks(el,entry.Review,action)
+   if(entry.History?.length){
+    const history=document.createElement('details'),title=document.createElement('summary')
+    title.textContent='Sync history';history.append(title)
+    for(const h of entry.History){
+     const line=document.createElement('small')
+     line.textContent=new Date(h.Time*1000).toLocaleString()+' · '+h.Matched+' matched · '+h.Skipped+' unmatched · '+h.Imported+' received · '+h.Exported+' sent · '+h.Conflicts+' conflicts '+(h.Error||'')
+     history.append(line)
+    }
+    el.append(history)
+   }
+   for(const issue of entry.Conflicts||[]){
+    text('p','Conflicting changes · '+issue.Path)
+    const row=document.createElement('div');row.className='auditBar'
+    for(const [Choice,name,m] of [['push','Keep local',issue.Local],['pull','Keep server',issue.Remote]]){
+     const control=btn(name+' · '+describe(m),()=>action('resolve',{Choice,Conflict:issue.ID}))
+     control.disabled=entry.Paused;row.append(control)
+    }
+    el.append(row)
+   }
+   syncHost.append(el)
+  }
+ }
+ async function changeSync(q){
+  syncHost.inert=true;syncMsg.textContent='Checking playback…'
+  try{
+   let list=await requestSync(q)
+   if(q.Op==='enable'){
+    showMappings(list)
+    const entry=list.find(x=>x.Local===q.Local&&x.Query.Server===q.Server&&x.Query.Library===q.Library)
+    if(entry)list=await requestSync({Op:'run',ID:entry.ID})
+   }
+   showMappings(list);syncMsg.textContent=''
+   if(['enable','run','resolve','remove'].includes(q.Op)){if(pod)await load();else await syncLibraryPlayback()}
+  }catch(e){syncMsg.textContent=e.message}
+  finally{syncHost.inert=false}
+ }
+ requestSync({Op:'status'}).then(showMappings).catch(e=>syncMsg.textContent=e.message)
+ enabler.onclick=async()=>{
+  const plex=server.value==='Plex'
+  const Label=server.value+' · '+lib.selectedOptions[0].text+' · '+(plex?'Connected account':user.selectedOptions[0].text)
+  if(!await arrConfirm('Enable sync','Enable two-way playback sync for '+Label+'? This shares the app’s library history with this account. Progress on only one side will copy to the other. Conflicting histories require review.'+(!pod?' Existing playback in this browser will seed files without server history.':'')))return
+  const root=local.value
+  const q={Op:'enable',Machine:data.Machine||'',Server:server.value,Library:lib.value,Kind:data.Libraries[lib.selectedIndex].Kind,User:user.value,Local:root,Remote:map.value.trim(),Minutes:Number($('[data-minutes]').value),Label}
+  enabler.disabled=fields.disabled=server.disabled=$('[data-find]').disabled=true
+  try{
+   if(!pod)for(const {c,v,base} of files){
+    if(base!==root||!v.LocalRevision||v.WatchRevision===v.LocalRevision)continue
+    const saved=localStorage.getItem(positionKey(c,v))
+    if(saved==='done'||Number(saved)>0)await saveWatch(c,v,saved,true)
+   }
+   await changeSync(q)
+  }catch(e){syncMsg.textContent=e.message}
+  finally{enabler.disabled=fields.disabled=server.disabled=$('[data-find]').disabled=false}
+ }
+ const serverFolder=()=>map.value.trim()||local.value
+ function suggest(){
+  clear()
+  const paths=data.Libraries[lib.selectedIndex]?.Paths||[]
+  $('#remotePaths').replaceChildren(...paths.map(p=>new Option(p,p)))
+  local.parentElement.hidden=roots.size===1
+  map.value='';map.placeholder=local.value
+  $('[data-override]').open=false
+ }
+ lib.onchange=()=>{
+  const paths=data.Libraries[lib.selectedIndex]?.Paths||[]
+  const candidates=[...roots].filter(r=>paths.some(p=>norm(r)===norm(p)||norm(r).startsWith(norm(p)+'/')))
+  if(candidates.length===1)local.value=candidates[0]
+  suggest()
+ }
+ local.onchange=suggest;user.onchange=map.oninput=clear
+ $('[data-find]').onclick=async()=>{
+  reset();const id=epoch
+  d.querySelector('.serverInfo')?.remove();note.textContent='Finding libraries…'
+  try{
+   const begin=performance.now(),result=await query({Server:server.value})
+   if(id!==epoch)return
+   data=result
+   try{localStorage.setItem((pod?'podarr':'playarr')+'.lastServer.'+server.value,new Date().toISOString())}catch{}
+   const info=d.querySelector('.serverInfo')||document.createElement('small')
+   info.className='serverInfo';note.before(info)
+   info.textContent=[server.value,result.Version,Math.round(performance.now()-begin)+' ms','Connected '+new Date().toLocaleString()].filter(Boolean).join(' · ')
+   if(!data.Libraries?.length)throw Error('No libraries found.')
+   lib.replaceChildren(...data.Libraries.map(l=>new Option(l.Name,l.ID)))
+   user.parentElement.hidden=server.value==='Plex'
+   user.replaceChildren(...(data.Users||[]).map(u=>new Option(u.Name,u.ID)))
+   if(!user.parentElement.hidden&&!user.length)throw Error('No accessible Jellyfin users.')
+   if(!roots.size)throw Error('Download a file before comparing libraries.')
+   fields.hidden=false;lib.onchange()
+  }catch(e){if(id===epoch){
+   const last=localStorage.getItem((pod?'podarr':'playarr')+'.lastServer.'+server.value)
+   note.textContent=e.message+(last?' · Last connection in this browser '+new Date(last).toLocaleString():'')
+  }}
+ }
+ $('[data-check]').onclick=async()=>{
+  clear();const id=epoch,remote=new Map(),changes=[],plex=server.value==='Plex'
+
+  fields.disabled=true
+  try{
+   let Offset=0
+   do{
+    note.textContent='Checking files… '+Offset
+    const batch=await query({Server:server.value,Library:lib.value,Kind:data.Libraries[lib.selectedIndex].Kind,User:user.value,Offset})
+    if(id!==epoch||!(page?d.isConnected:d.open))return
+    for(const item of batch.Items||[]){const path=norm(item.Path);remote.set(path,remote.has(path)?null:item)}
+    Offset=batch.Next
+   }while(Offset)
+
+   let found=0
+   const subset=files.filter(f=>f.base===local.value)
+   for(const {c,v,path} of subset){
+    const target=norm(serverFolder()+'/'+path),item=remote.get(target),row=document.createElement('p')
+    row.textContent=(item?(item.Played?'Played':'Available'):item===null?'Ambiguous':'Not found')+' · '+path+' '
+    if(item){
+     const here=played(c,v)?'Played':position(c,v)>0?Math.floor(position(c,v))+'s':'Unplayed'
+     row.textContent=path+' · Local '+here+' ↔ '+server.value+' '+(item.Played?'Played':item.Seconds>0?Math.floor(item.Seconds)+'s':'Unplayed')+' '
+     found++
+     if(!played(c,v)&&(item.Played||item.Seconds>(position(c,v)||0)))changes.push({c,v,item})
+     if(item.ID&&(!plex||data.Machine)){
+      const a=document.createElement('a');a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open ↗'
+      a.href=data.Base+(plex?'/web/index.html#!/server/'+encodeURIComponent(data.Machine)+'/details?key='+encodeURIComponent('/library/metadata/'+item.ID):'/web/index.html#!/details?id='+encodeURIComponent(item.ID))
+      row.append(a)
+     }
+    }
+    out.append(row)
+   }
+   note.textContent=found+' of '+subset.length+' exact paths · '+changes.length+' playback updates'
+   $('[data-options]').hidden=!subset.length
+   sync.hidden=!changes.length
+   sync.onclick=async()=>{
+    if(!await arrConfirm('Import progress','Import '+changes.length+' playback updates '+(pod?'into PodArr?':'into PlayArr?')))return
+    sync.hidden=true;let done=0
+    try{
+     for(const {c,v,item} of changes){
+      if(id!==epoch||!(page?d.isConnected:d.open))break
+      if(pod)await api('progress',{ID:c.ID,Episode:v.ID,RemoteImport:true,Monitor:item.Played,Position:item.Played?0:item.Seconds,PlayLength:v.PlayLength})
+      else {const value=item.Played?'done':String(item.Seconds);localStorage.setItem(positionKey(c,v),value);await saveWatch(c,v,value)}
+      done++
+     }
+     if(id===epoch)note.textContent='Imported '+done+' updates.'
+    }catch(e){note.textContent=done+' imported. '+e.message}finally{if(pod)await load();else render()}
+   }
+  }catch(e){if(id===epoch)note.textContent=e.message}finally{if(id===epoch)fields.disabled=false}
+ }
+}
+
+function libraryDock({pod,read}){
+ const dock=document.createElement('div')
+ dock.className='libraryDock'
+ if(read('poster',0)){document.body.classList.add('sized');document.body.style.setProperty('--review-size',read('poster',160)||160+'px')}
+ for(const name of ['Home','Discover','Library','Queue']){
+  const b=document.createElement('button')
+  b.textContent=name
+  b.onclick=()=>document.querySelector('nav ['+(pod?'data-view':'data-act')+'="'+name+'"]')?.click()
+  dock.append(b)
+ }
+ document.body.append(dock)
+ return view=>{for(const b of dock.children)b.setAttribute('aria-current',String(b.textContent===view||(b.textContent==='Library'&&['Audio','Video','All'].includes(view))))}
+}
+
+function playerMarks(d,p,c,v,read,write){
+ const key='marks.'+JSON.stringify([c.ID,v.ID]),marks=read(key,[])
+ const bar=document.createElement('div'),add=document.createElement('button'),list=document.createElement('div')
+ bar.className='auditBar';list.className='auditBar';add.textContent='Bookmark position'
+ d.querySelector('.neighbors').after(bar,list);bar.append(add)
+ function paint(){
+  list.replaceChildren()
+  for(const stamp of marks){
+   const jump=document.createElement('button'),remove=document.createElement('button')
+   jump.textContent=Math.floor(stamp/60)+':'+String(stamp%60).padStart(2,'0')
+   jump.onclick=()=>{p.currentTime=stamp;d.close()}
+   remove.textContent='×';remove.setAttribute('aria-label','Remove bookmark at '+jump.textContent)
+   remove.onclick=()=>{marks.splice(marks.indexOf(stamp),1);write(key,marks);paint()}
+   list.append(jump,remove)
+  }
+ }
+ add.onclick=()=>{const t=Math.floor(p.currentTime);if(!marks.includes(t)){marks.push(t);marks.sort((a,b)=>a-b);write(key,marks);paint()}}
+ paint()
+ if(p.tagName!=='AUDIO'||!window.AudioContext)return
+ const skip=document.createElement('button')
+ bar.append(skip)
+ function label(){skip.textContent=p.silence?.enabled?'Disable silence compression':'Shorten silence';skip.setAttribute('aria-pressed',String(!!p.silence?.enabled))}
+ label()
+ skip.onclick=async()=>{
+  try{
+   if(!p.silence){
+    const ctx=new AudioContext(),meter=ctx.createAnalyser(),src=ctx.createMediaElementSource(p)
+    src.connect(ctx.destination);src.connect(meter)
+    const s=p.silence={ctx,enabled:false},data=new Float32Array(meter.fftSize)
+    let quiet=0
+    const timer=setInterval(()=>{
+     if(!p.isConnected){clearInterval(timer);ctx.close();return}
+     if(!s.enabled||ctx.state!=="running"||p.seeking||p.paused||p.ended||p.readyState<3){quiet=0;return}
+     meter.getFloatTimeDomainData(data)
+     if(data.some(x=>Math.abs(x)>.006))quiet=0
+     else if(++quiet>6&&p.currentTime+.12<p.duration){p.currentTime+=.08}
+    },60)
+   }
+   await p.silence.ctx.resume();p.silence.enabled=!p.silence.enabled;label()
+  }catch{skip.textContent='Audio analysis unavailable';skip.disabled=true}
+ }
+}
+
+// Each poster settles independently, including cached and lazy-loaded images.
+;(()=>{
+ const selector='.art>img,.discoveryCard .cover>img,.libopen>img,.arrFeature>img:not(.arrHaze),.hero>img.cover'
+ function track(img){
+  if(!img.matches(selector))return
+  const pending=!img.complete&&!!img.getAttribute('src')
+  img.classList.toggle('arrArtPending',pending)
+  if(pending)img.setAttribute('aria-busy','true')
+  else img.removeAttribute('aria-busy')
+ }
+ function settle(e){
+  const img=e.target
+  if(!(img instanceof HTMLImageElement))return
+  const wasPending=img.classList.contains('arrArtPending')
+  track(img)
+  if(wasPending&&e.type==='load'&&img.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)img.animate([{opacity:.15},{opacity:1}],{duration:220,easing:'ease-out'})
+ }
+ document.addEventListener('load',settle,true)
+ document.addEventListener('error',settle,true)
+ new MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==='attributes'){
+    if(record.target instanceof HTMLImageElement)track(record.target)
+    continue
+   }
+   for(const node of record.addedNodes){
+    if(node instanceof HTMLImageElement)track(node)
+    else if(node.nodeType===1)node.querySelectorAll('img').forEach(track)
+   }
+  }
+ }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['src']})
+})()
+
+function renameDrawer(plan,apply){
+ const files=plan.Files||[],d=document.createElement('dialog')
+ d.className='arrDrawer extraPanel renameDrawer'
+ d.setAttribute('aria-label','Rename preview')
+ d.innerHTML=`<header><h2>Rename preview</h2><button type="button">Close</button></header>
+ <section><p>${esc([plan.Base,plan.Current].filter(Boolean).join('/'))}</p>
+ ${plan.Folder?`<label class="renameRow folderChange"><input type="checkbox" data-folder><span><b>Rename folder</b><small>${esc(plan.Current)}</small></span><span>${esc(plan.Folder)}</span></label><small>Renaming the folder moves everything inside it, including unselected files.</small>`:''}
+ ${files.length?`<label class="renameRow renameAll"><input type="checkbox" data-all><b>Select all files</b><b>Proposed name</b></label>`: '<p>No filename changes.</p>'}
+ ${files.map((f,i)=>`<label class="renameRow"><input type="checkbox" data-index="${i}" ${f.Note?'disabled':''}><span>${esc(f.Current)}</span><span>${esc(f.Proposed||'—')}${f.Note?'<small>'+esc(f.Note)+'</small>':''}</span></label>`).join('')}
+ </section><footer><span role="status"></span><button class="primary" disabled>Rename selected</button></footer>`
+ const get=s=>d.querySelector(s),all=get('[data-all]'),folder=get('[data-folder]'),submit=get('footer button'),status=get('[role=status]')
+ const choices=[...d.querySelectorAll('[data-index]:enabled')]
+ const selected=()=>choices.filter(el=>el.checked).map(el=>Number(el.dataset.index))
+ function refresh(){
+  const n=selected().length
+  if(all){all.disabled=!choices.length;all.checked=n>0&&n===choices.length;all.indeterminate=n>0&&n<choices.length}
+  status.textContent=n+' of '+choices.length+' files selected'+(folder?.checked?' + folder':'')
+  submit.disabled=!n&&!folder?.checked
+ }
+ if(all)all.onchange=()=>choices.forEach(el=>el.checked=all.checked)
+ d.onchange=refresh
+ get('header button').onclick=()=>d.close()
+ d.onclose=()=>d.remove()
+ submit.onclick=async()=>{
+  const indexes=selected(),to=folder?.checked?plan.Folder:''
+  if(!await arrConfirm('Rename','Rename '+[indexes.length?indexes.length+' selected file'+(indexes.length===1?'':'s'):'',to?'the entire folder to “'+to+'”':''].filter(Boolean).join(' and ')+' on disk?'))return
+  submit.disabled=true;get('section').inert=true;status.textContent='Renaming…'
+  try{await apply(indexes,to);d.close()}catch(e){status.textContent=e.message+' Reopen the preview to retry.'}
+ }
+ document.body.append(d);refresh();d.showModal()
+}
+
+
+// A single, cached snapshot for the dashboard, title and queue.
+function libraryHub({pod,root,drawer,source,tracks,read,write}){
+ const request=(Op,fields={})=>pod?api('playbackSync',{Sync:{Op,...fields}}):api('playback-sync',{Op,...fields})
+ const stamp=t=>t?new Date(t*1000).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}):'Waiting for sync'
+ const message=e=>pod?notify(e.message,'error'):error(e)
+ let snapshot,updated=0,pending
+ const nodes=()=>root.querySelectorAll('[data-linked-poster],[data-server-title],[data-queue-clock],[data-library-health]')
+ function paint(){
+  if(!snapshot)return
+  const h=snapshot,linked=new Map(),last=new Map()
+  for(const l of h.Links||[]){
+   if(!linked.has(l.Show))linked.set(l.Show,new Set())
+   linked.get(l.Show).add(l.Server)
+   const k=l.Show+'|'+l.Server;last.set(k,Math.max(last.get(k)||0,l.Checked||0))
+  }
+  for(const node of nodes()){
+   if(node.hasAttribute('data-linked-poster')){
+    const names=linked.get(node.dataset.linkedPoster)
+    node.hidden=!names;node.textContent=names?[...names].join(' · '):''
+    if(names)node.title=[...names].map(server=>server+' · '+stamp(last.get(node.dataset.linkedPoster+'|'+server))).join(' / ')
+   }else if(node.matches('[data-queue-clock]')){
+    const held=h.Until>Date.now()/1000
+    node.textContent=held?'New downloads paused until '+stamp(h.Until)+' · Resume':'Pause new downloads until…'
+    node.dataset.resume=held?'yes':'no'
+   }else if(node.hasAttribute('data-library-health')){
+    const warnings=[h.Missing&&h.Missing+' missing',h.Issues&&h.Issues+' sync errors',h.Skipped&&h.Skipped+' unmatched',h.Conflicts&&h.Conflicts+' conflicts'].filter(Boolean)
+    const capacity=Object.entries(h.Free||{}).map(([path,n])=>{
+     const used=h.Used?.[path]||0,count=h.FileCount?.[path]||0
+     const estimate=count&&used?' · About '+Math.floor(n/(used/count)).toLocaleString()+' more files at the current average size':''
+     return '<small>'+esc(path)+' · '+(used/1073741824).toFixed(2)+' GiB tracked · '+(n/1073741824).toFixed(1)+' GiB free'+estimate+'</small>'
+    }).join('')
+    node.innerHTML='<h3>Library health</h3>'+capacity+'<div class="actions"><button data-health>Live health</button><button data-audit-disk>Check files</button><button data-to-servers>Media Servers</button></div>'+(warnings.length?'<p class="hubWarning">'+warnings.join(' · ')+'</p>':'')
+   }else{
+    const id=node.dataset.serverTitle,links=(h.Links||[]).filter(l=>l.Show===id)
+    node.hidden=!links.length
+    if(!links.length)continue
+    const target=node.dataset.next
+    const servers=[...new Set(links.map(l=>l.Server))]
+    const chosen=servers.map(s=>links.find(l=>l.Server===s&&l.Item===target)||links.find(l=>l.Server===s))
+    const actions=chosen.map(l=>l.Link&&l.Item===target?'<a class="hubLink" rel="noopener noreferrer" target="_blank" href="'+esc(l.Link)+'">Open in '+esc(l.Server)+' ↗</a>':'<span class="hubLink">'+esc(l.Server)+' linked</span>').join('')
+    const seen=chosen.filter(l=>l.Item===target&&l.Origin).sort((a,b)=>b.Checked-a.Checked)[0]
+    node.innerHTML=actions+'<button data-linked-files>Linked files</button>'+(links.some(x=>!x.Paused)?'<button data-hub-run title="Check the linked libraries">Sync now</button>':'<small>Sync paused</small>')+'<small>Last check · '+stamp(Math.max(...chosen.map(x=>x.Checked)))+(seen?' · From '+esc(seen.Origin):'')+'</small>'
+   }
+  }
+ }
+ async function refresh(force=false){
+  if(!nodes().length)return
+  if(!force&&snapshot&&Date.now()-updated<45000){paint();return}
+  if(pending)return pending
+  pending=request('capacity').then(h=>{snapshot=h;updated=Date.now();paint()}).catch(()=>{for(const n of nodes())if(!snapshot)n.textContent='Library status unavailable'}).finally(()=>pending=null)
+  return pending
+ }
+ let page=''
+ let frame
+ const schedule=()=>{
+  if(frame)return
+  frame=requestAnimationFrame(()=>{
+  frame=0
+  for(const el of root.querySelectorAll('.libopen[data-c],.podOpen')){
+   const id=el.dataset.c||el.closest('[data-id]')?.dataset.id
+   const quick=el.closest('article')?.querySelector('.quick')
+   if(!quick||quick.querySelector('[data-peek]'))continue
+   const b=document.createElement('button');b.type='button';b.dataset.peek=id
+   b.title='Quick preview';b.setAttribute('aria-label','Quick preview')
+   b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
+   b.onclick=e=>{
+    e.preventDefault();e.stopPropagation()
+    const c=source().find(x=>x.ID===id);if(!c)return
+    const list=tracks(c),saved=list.filter(v=>v.Status==='Downloaded')
+    const panel=drawer(c.Title,'<p style="overflow-wrap:anywhere">'+esc(mediaPath(c))+'</p><p>'+esc([c.Kind,c.Author,c.Monitor?c.Mode||'Monitored':'Manual'].filter(Boolean).join(' · '))+'</p><p>'+esc(String(c.Description||c.Overview||'').slice(0,800))+'</p><p>'+saved.length+' of '+list.length+' downloaded</p><button class="primary">Open details</button>')
+    panel.querySelector('.primary').onclick=()=>{panel.close();el.click()}
+   }
+   quick.append(b)
+  }
+  const next=root.querySelector('.startHere[data-track]')?.dataset.track
+  if(next)for(const row of root.querySelectorAll('.row[data-v],.row[data-episode]'))row.classList.toggle('resumeRow',(row.dataset.v||row.dataset.episode)===next)
+  const current=root.querySelector('[data-server-title]')?.dataset.serverTitle||''
+  const changed=page!==current
+  page=current
+  refresh(changed)
+ })
+ }
+ setInterval(()=>{if(!document.hidden&&nodes().length)refresh()},45000)
+ function chooseTime(){
+  const d=drawer('Pause new downloads','<p>Active downloads will finish. The queue resumes automatically, even if this browser closes. Individually paused items stay paused.</p><label>Resume at<input type="datetime-local"></label><p role="status"></p><button class="primary">Pause queue</button>')
+  const field=d.querySelector('input'),future=new Date(Date.now()+3600000)
+  field.value=new Date(+future-future.getTimezoneOffset()*60000).toISOString().slice(0,16)
+  d.querySelector('.primary').onclick=async()=>{
+   try{const Until=Math.floor(new Date(field.value).getTime()/1000)
+    if(!Until||Until<=Date.now()/1000)throw Error('Choose a time in the future.')
+    await request('timer',{Until});d.close();await refresh(true)
+   }catch(e){d.querySelector('[role=status]').textContent=e.message}
+  }
+ }
+ async function audit(){
+  const d=drawer('Library file check','<p role="status">Checking tracked files and folder permissions…</p><div class="hubReport"></div>')
+  const report=d.querySelector('.hubReport'),status=d.querySelector('[role=status]')
+  try{
+   const h=await request('audit')
+   status.textContent=h.Limited?'Showing the first 150 findings.':h.Findings?.length?h.Findings.length+' findings. Review untracked files before importing.':'No file or permission issues found in title folders.'
+   for(const text of h.Findings||[]){const p=document.createElement('p');p.textContent=text;report.append(p)}
+  }catch(e){status.textContent=e.message}
+ }
+ function review(id,links){
+  const c=source().find(x=>x.ID===id)
+  if(!c)return
+  const d=drawer('Linked files','<p>Playback links for '+esc(c.Title)+'</p><div class="hubReport"></div>')
+  const list=d.querySelector('.hubReport'),names=new Map(tracks(c).map(v=>[v.ID,v.Title]))
+  list.innerHTML=links.map(l=>'<p><b>'+esc(names.get(l.Item)||l.Item)+'</b><br>'+(l.Link?'<a rel="noopener noreferrer" target="_blank" href="'+esc(l.Link)+'">Open in '+esc(l.Server)+' ↗</a>':esc(l.Server))+' · '+stamp(l.Checked)+(l.Origin?' · From '+esc(l.Origin):'')+'</p>').join('')
+ }
+ root.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-queue-clock],[data-audit-disk],[data-hub-run],[data-linked-files],[data-to-servers],[data-skip-times],[data-retry-failed],[data-cache-tools],[data-guide],[data-reports]')
+  if(!b)return
+  e.preventDefault();e.stopImmediatePropagation()
+  try{
+   if(b.hasAttribute('data-guide'))return guide()
+   if(b.hasAttribute('data-reports'))return reports()
+   if(b.hasAttribute('data-cache-tools')){
+    const {Cached}=await request('cache')
+    const label=pod?'cached podcast covers':'cached provider catalogues'
+    const d=drawer('Cache management','<p>'+Number(Cached)+' '+label+'. Clearing the cache fetches fresh data on demand. Library records, downloaded media and custom covers are kept.</p><p role="status"></p><button class="primary" '+(Cached?'':'disabled')+'>Clear cache</button>')
+    const clear=d.querySelector('.primary')
+    clear.onclick=async()=>{clear.disabled=true
+     try{await request('clearCache');d.querySelector('[role=status]').textContent='Cache cleared.'}
+     catch(err){d.querySelector('[role=status]').textContent=err.message;clear.disabled=false}
+    }
+    return
+   }
+   if(b.hasAttribute('data-to-servers')){
+    if(pod){section='Media Servers';await navigate('Settings')}
+    else {document.querySelector('nav [data-act="Settings"]').click();root.querySelector('[data-act="mediaServers"]')?.click()}
+    return
+   }
+   if(b.hasAttribute('data-skip-times')){
+    const key='skip.'+b.dataset.skipTimes,values=read(key,[0,0])
+    const d=drawer('Skip intro and outro','<p>Applies to this podcast in this browser. Set either value to zero to turn it off.</p>'+['Intro','Outro'].map((s,i)=>'<label>'+s+' in seconds<input type="number" min="0" max="3600" required value="'+Number(values[i])+'"></label>').join('')+'<button class="primary">Save</button>')
+    d.querySelector('.primary').onclick=()=>{const fields=[...d.querySelectorAll('input')];if(fields.every(x=>x.reportValidity())){write(key,fields.map(x=>x.valueAsNumber));d.close()}}
+    return
+   }
+   if(b.hasAttribute('data-retry-failed')){
+    const failed=source().flatMap(c=>tracks(c).filter(v=>v.Status==='Failed').map(v=>({Channel:c.ID,Video:v.ID})))
+    if(!failed.length||!await arrConfirm('Retry all','Retry all '+failed.length+' failed downloads?'))return
+    b.disabled=true
+    let errors=0
+    for(const job of failed)try{await command({Op:'queue',...job})}catch{errors++}
+    await sync(true)
+    if(errors)throw Error(errors+' downloads could not be queued. Check the source settings.')
+    notifySuccess('Queued '+failed.length+' retries');return
+   }
+   if(b.hasAttribute('data-audit-disk'))return audit()
+   if(b.hasAttribute('data-queue-clock')){
+    if(b.dataset.resume!=='yes')return chooseTime()
+    await request('timer',{Until:0});await refresh(true);return
+   }
+   const id=b.closest('[data-server-title]').dataset.serverTitle
+   const links=snapshot.Links.filter(l=>l.Show===id)
+   if(b.hasAttribute('data-linked-files'))return review(id,links)
+   b.disabled=true;b.textContent='Syncing…'
+   let problem=''
+   for(const ID of new Set(links.filter(l=>!l.Paused).map(l=>l.Mapping))){
+    const list=await request('run',{ID})
+    problem=list.find(x=>x.ID===ID)?.Error||problem
+   }
+   if(pod)await load();else await sync(true)
+   await refresh(true)
+   if(problem)throw Error(problem)
+  }catch(err){message(err)}finally{b.disabled=false;if(b.hasAttribute('data-hub-run'))b.textContent='Sync now'}
+ },true)
+ async function reports(){
+  const d=drawer('Library activity','Loading…'),body=d.querySelector('section')
+  try{
+   const h=await request('reports'),points=(h.Samples||[]).reverse(),max=Math.max(1,...points.map(p=>p.Bytes))
+   const size=n=>(n/1048576).toFixed(1)+' MiB'
+   const list=items=>(items||[]).map(x=>'<p class="reportRow">'+(x.Bytes?'<button data-restore="'+esc(x.Name)+'">Restore</button>':'')+'<strong>'+esc(x.Name)+'</strong> '+esc(x.Outcome||[x.Kind,size(x.Bytes)].filter(Boolean).join(' · '))+'<small>'+stamp(x.At)+(x.Elapsed?' · '+x.Elapsed+' ms':'')+'</small></p>').join('')||'<p>No records yet.</p>'
+   body.innerHTML='<h3>Downloaded media · '+size(points.at(-1)?.Bytes||0)+'</h3><div class="historyBars">'+points.map(p=>'<i style="height:'+Math.max(2,100*p.Bytes/max)+'%" title="'+new Date(p.At*1000).toISOString().slice(0,10)+' · '+size(p.Bytes)+'"></i>').join('')+'</div><small>Daily totals · '+points.length+' of 90 days recorded</small><h3>Database backups</h3>'+list(h.Snapshots)+'<h3>Installed builds</h3>'+list(h.Builds)+'<h3>Recent tasks</h3>'+list(h.Tasks)
+   body.onclick=async e=>{
+    const name=e.target.dataset.restore
+    if(!name||!await arrConfirm('Restore on restart','Replace the current database with '+name+' on restart? A backup will be made first. Media files stay unchanged.'))return
+    try{await request('restoreSnapshot',{Key:name});body.textContent='Backup verified. Restart the app to restore it.'}catch(err){message(err)}
+   }
+  }catch(err){body.textContent=err.message}
+ }
+ function guide(step=0){
+  const steps=[['Library folders','Choose where to store downloads.','Media Management',()=>setup()],['Sources','Review your preferred sources.','Sources',()=>dashboard('Providers')],['Downloads','New titles default to Future monitoring. Review download preferences here.','Downloads',()=>dashboard('Downloads')],['Plex and Jellyfin','Optional. Connect a server to refresh your library and sync playback.','Connections',()=>preferences('links')]]
+  document.getElementById('resumeSetup')?.remove()
+  const [title,desc,page,open]=steps[step]
+  const d=drawer('Setup · '+(step+1)+' of 4','<h3>'+title+'</h3><p>'+desc+'</p><button data-config>Configure</button> '+(!step?'<button data-probe>Check access</button>':'')+'<p role="status"></p>'+(step?'<button data-back>Back</button> ':'')+'<button class="primary" data-next>'+(step===3?'Finish':'Next')+'</button>')
+  d.querySelector('[data-config]').onclick=async()=>{
+   d.close()
+   const resume=document.createElement('button')
+   resume.id='resumeSetup';resume.textContent='Resume setup';resume.onclick=()=>guide(step);document.body.append(resume)
+   if(pod){section=page;await navigate('Settings')}else await open()
+  }
+  d.querySelector('[data-next]').onclick=()=>{d.close();if(step<3)guide(step+1)}
+  if(step)d.querySelector('[data-back]').onclick=()=>{d.close();guide(step-1)}
+  else d.querySelector('[data-probe]').onclick=async()=>{
+   const out=d.querySelector('[role=status]');out.textContent='Checking…'
+   try{out.textContent=(await request('folders')).Findings?.join(' · ')||'Configured folders are writable.'}catch(err){out.textContent=err.message}
+  }
+ }
+ return {guide,schedule,skip:id=>read('skip.'+id,[0,0])}
+}
+
+function arrConfirm(label,message){
+ return new Promise(resolve=>{
+  const d=document.createElement('dialog')
+  d.className='arrConfirm';d.setAttribute('aria-label',label)
+  d.innerHTML='<h2></h2><p></p><div><button type="button" autofocus>Cancel</button><button type="button" class="primary"></button></div>'
+  d.querySelector('h2').textContent=label
+  d.querySelector('p').textContent=message
+  const [cancel,accept]=d.querySelectorAll('button')
+  accept.textContent=label;accept.onclick=()=>d.close('yes');cancel.onclick=()=>d.close()
+  d.onclose=()=>{d.remove();resolve(d.returnValue==='yes')}
+  document.body.append(d);d.showModal()
+ })
+}
+// Browser preferences stay local to the person using this player.
+function playbackChoices(d,p,read,write){
+ const block=document.createElement('div')
+ block.className='playerChoices'
+ block.innerHTML='<label>Next episode delay <select>'+[3,5,8,15,30].map(n=>'<option value="'+n+'">'+n+' seconds</option>').join('')+'</select></label><label><input type="checkbox"> Ask before resuming</label>'
+ const select=block.querySelector('select'),ask=block.querySelector('input')
+ select.value=String(read('nextDelay',8));select.onchange=()=>write('nextDelay',Number(select.value))
+ ask.checked=read('askResume',false);ask.onchange=()=>write('askResume',ask.checked)
+ d.querySelector('.neighbors').after(block)
+ if(p.audioTracks?.length>1){
+  const label=document.createElement('label'),audio=document.createElement('select')
+  label.textContent='Audio track ';label.append(audio);block.append(label)
+  Array.from(p.audioTracks).forEach((t,i)=>audio.add(new Option(t.label||t.language||'Track '+(i+1),String(i),false,t.enabled)))
+  audio.onchange=()=>{const t=p.audioTracks[+audio.value];t.enabled=true;write('audioTrack',t.language||t.label||'')}
+ }
+}
+function rememberTracks(p,read){
+ const restore=()=>{
+  const text=read('captionTrack',null),audio=read('audioTrack','')
+  const tracks=Array.from(p.textTracks||[]).filter(t=>['subtitles','captions'].includes(t.kind))
+  const chosen=tracks.find(t=>text&&(t.language||t.label)===text)
+  if(chosen||text==='off')for(const t of tracks)t.mode=t===chosen?'showing':'disabled'
+  const match=Array.from(p.audioTracks||[]).find(t=>audio&&(t.language||t.label)===audio)
+  if(match)match.enabled=true
+ }
+ p.addEventListener('loadedmetadata',restore)
+ p.textTracks?.addEventListener('addtrack',restore)
+}
+function resumeChoice(title,pos,launch){
+ const d=document.createElement('dialog')
+ d.className='arrConfirm'
+ d.innerHTML='<h2></h2><p></p><div><button>Cancel</button><button>Start over</button><button class="primary">Resume</button></div>'
+ d.querySelector('h2').textContent=title
+ d.querySelector('p').textContent='Continue from '+Math.floor(pos/60)+':'+String(Math.floor(pos%60)).padStart(2,'0')+'?'
+ const [cancel,start,resume]=d.querySelectorAll('button')
+ cancel.onclick=()=>d.close()
+ start.onclick=()=>{d.close();launch(true)}
+ resume.onclick=()=>{d.close();launch(false)}
+ d.onclose=()=>d.remove();document.body.append(d);d.showModal()
+}
+function silenceControl(p,id,host){
+ if(!window.AudioContext||!host)return
+ const label=document.createElement('label'),box=document.createElement('input')
+ box.type='checkbox';label.append(box,' Shorten silence');host.append(label)
+ label.title='Speed up quiet passages after half a second'
+ let ctx,timer,normal=1,fast=false,quiet=0
+ function reset(){if(fast)p.playbackRate=normal;fast=false;quiet=0}
+ function stop(){clearInterval(timer);reset()}
+ function toggle(){
+  stop()
+  if(!box.checked)return
+  try{
+   if(!ctx){
+    ctx=new AudioContext()
+    const src=ctx.createMediaElementSource(p)
+    src.connect(ctx.destination)
+    const meter=ctx.createAnalyser();src.connect(meter)
+    const samples=new Float32Array(meter.fftSize)
+    ctx.sampleQuiet=()=>{meter.getFloatTimeDomainData(samples);return samples.every(n=>Math.abs(n)<0.003)}
+   }
+   ctx.resume().catch(()=>{box.checked=false;stop()})
+   timer=setInterval(()=>{
+    if(!p.isConnected){stop();ctx.close();return}
+    if(p.paused||p.seeking||p.readyState<3||ctx.state!=='running'||!ctx.sampleQuiet()){reset();return}
+    if(++quiet>=10&&!fast){normal=p.playbackRate;fast=true;p.playbackRate=Math.max(3,normal)}
+   },50)
+  }catch{box.checked=false;box.disabled=true;label.title='Audio analysis unavailable'}
+ }
+ p.addEventListener('pause',reset)
+ p.releaseSilence=()=>{stop();if(ctx&&ctx.state!=='closed')ctx.close()}
+ p.addEventListener('emptied',p.releaseSilence,{once:true})
+ host.querySelector('#speed')?.addEventListener('change',()=>{fast=false;quiet=0})
+ box.onchange=()=>{toggle();remember('Shorten.'+id,box.checked?'yes':'no')}
+ if(pref('Shorten.'+id)==='yes'){box.checked=true;toggle()}
+}
+// Fit wide artwork without clipping faces or lettering on portrait cards.
+document.addEventListener('load',e=>{
+ const img=e.target
+ if(!(img instanceof HTMLImageElement)||!img.matches('.libopen>img,.podOpen .art>img,.discoveryCard .cover>img'))return
+ if(!img.naturalHeight||!img.clientWidth)return
+ const ratio=img.naturalWidth/img.naturalHeight,frame=img.clientWidth/img.clientHeight
+ if(!frame||Math.max(ratio/frame,frame/ratio)<1.32)return
+ img.classList.add('fitArtwork')
+ const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
+ const ctx=canvas.getContext('2d')
+ if(!ctx)return
+ ctx.filter='blur(3px) brightness(50%)'
+ ctx.drawImage(img,-6,-6,44,44)
+ try{img.style.backgroundImage='url('+canvas.toDataURL()+')'}catch{img.style.backgroundColor='#172432'}
+},true)
+const retriedArtwork=new WeakSet()
+document.addEventListener('error',e=>{
+ const img=e.target
+ if(!(img instanceof HTMLImageElement)||!img.matches('.libopen>img,.podOpen .art>img,.discoveryCard .cover>img')||retriedArtwork.has(img)||!img.src||img.src.startsWith('data:'))return
+ retriedArtwork.add(img);e.stopImmediatePropagation()
+ const src=img.src
+ setTimeout(()=>{if(img.isConnected&&img.src===src&&!img.naturalWidth)img.src=src},1500)
+},true)
+
+// Keep the draft local until Apply. A slow preview must never validate newer input.
+function editMediaNames(title,fields,example,apply){
+ const dialog=document.createElement('dialog')
+ dialog.className='arrDrawer mediaNames'
+ dialog.setAttribute('aria-label',title+' naming')
+ dialog.innerHTML='<header><h2></h2></header><section></section><footer><button type="button">Cancel</button><button type="button" class="primary" disabled>Apply</button></footer>'
+ dialog.querySelector('h2').textContent=title+' naming'
+ const body=dialog.querySelector('section'),save=dialog.querySelector('.primary')
+ const inputs={},output=document.createElement('code')
+ let revision=0,timer,values
+ function update(){
+  clearTimeout(timer)
+  save.disabled=true
+  const n=++revision
+  values={}
+  for(const {key,label,tokens,optional} of fields){
+   const el=inputs[key]
+   if(el.type==='checkbox'){values[key]=el.checked;continue}
+   const value=values[key]=el.value.trim()
+   if(!value&&optional)continue
+   const rest=tokens.reduce((s,t)=>s.replaceAll('{'+t+'}',''),value)
+   if(rest===value||/[{}\\/]/.test(rest)){output.textContent=label+' needs a listed variable and no path separators.';return}
+  }
+  output.textContent='Updating…'
+  timer=setTimeout(async()=>{
+   try{
+    const path=await example(values)
+    if(n===revision){output.textContent=path;save.disabled=false}
+   }catch(e){if(n===revision)output.textContent=e.message}
+  },160)
+ }
+ for(const f of fields){
+  const block=document.createElement('div')
+  block.className='namePart'
+  const label=document.createElement('label'),input=document.createElement('input')
+  inputs[f.key]=input
+  label.textContent=f.label
+  input.dataset.pattern=f.key
+  label.append(input);block.append(label);body.append(block)
+  if(!f.tokens){input.type='checkbox';input.checked=f.value;continue}
+  input.value=f.value||'';input.spellcheck=false;input.maxLength=f.limit||220
+  input.placeholder=f.optional?'Use built-in naming':''
+  const help=document.createElement('small');help.textContent=f.help||''
+  const tools=document.createElement('div');tools.className='nameTools'
+  block.append(help,tools)
+  function action(text,fn){
+   const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=()=>{fn();input.focus();update()};tools.append(b)
+  }
+  for(const t of f.tokens){
+   const token='{'+t+'}'
+   action(token,()=>input.setRangeText(token,input.selectionStart,input.selectionEnd,'end'))
+  }
+  action('Reset',()=>input.value=f.preset||'')
+  if(f.withTitle)action('Include episode title',()=>input.value=f.withTitle)
+ }
+ const preview=document.createElement('div')
+ preview.className='namePreview';preview.textContent='Example path'
+ output.setAttribute('aria-live','polite');preview.append(output);body.append(preview)
+ const note=document.createElement('small');note.textContent='Apply, then save changes in Media Management. Existing files keep their names.';body.append(note)
+ body.oninput=update
+ dialog.querySelector('footer button').onclick=()=>dialog.close()
+ save.onclick=()=>{apply(values);dialog.close()}
+ dialog.onclose=()=>{clearTimeout(timer);dialog.remove()}
+ document.body.append(dialog);dialog.showModal();update()
+}
+
+function mediaPath(c){
+ return [c.Base,c.Folder].filter(Boolean).join('/')
+}
+function importPanel(kind,path){
+ const d=document.createElement('dialog')
+ d.className='arrDrawer extraPanel importDrawer'
+ d.innerHTML='<header><h2></h2><button type="button">Close</button></header><code></code><section><div id="imports" role="region">Scanning…</div></section>'
+ d.querySelector('h2').textContent='Import · '+kind
+ d.setAttribute('aria-label','Import '+kind)
+ d.querySelector('code').textContent=path
+ d.querySelector('button').onclick=()=>d.close()
+ const host=d.querySelector('#imports')
+ d.onclose=()=>{host.stopPreviews?.();d.remove()}
+ document.body.append(d)
+ d.showModal()
+ return host
+}
+
+function isYouTubePlaylist(c){
+ return c?.Source?.startsWith('https://www.youtube.com/playlist?list=')||false
+}
+
+function tubeMetaPanel(host,label){
+ const panel=document.createElement('section')
+ host.before(panel)
+ panel.innerHTML='<h3>TubeMeta · Plex metadata provider</h3><p class="muted"></p><div class="actions"></div><p role="status"></p>'
+ panel.querySelector('p').textContent=label+'. Anyone with the private URL can read this metadata. Use a trusted network and keep the URL private.'
+ const controls=panel.querySelector('.actions'),status=panel.querySelector('[role=status]')
+ const button=(name,fn)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=fn;controls.append(b)
+ }
+ async function load(action){
+  controls.replaceChildren();status.textContent='Loading…'
+  try{
+   const res=await fetch('api/tubemeta'+(action?'?action='+action:''),{method:action?'POST':'GET',headers:{'X-TubeMeta':'1'},cache:'no-store'})
+   if(!res.ok)throw Error()
+   const {path}=await res.json()
+   status.textContent=path?'Enabled. Add this URL in Plex → Settings → Metadata Agents → Add Provider.':'Disabled'
+   if(!path){button('Enable TubeMeta',()=>load('enable'));return}
+   const input=document.createElement('input')
+   input.readOnly=true;input.type='password';input.value=new URL(path,document.baseURI).href
+   input.setAttribute('aria-label','Private Plex provider URL');controls.append(input)
+   button('Copy URL',async()=>{try{await navigator.clipboard.writeText(input.value);status.textContent='Copied'}catch{input.type='text';input.select();status.textContent='Copy the selected URL.'}})
+   button('Test provider',async()=>{
+    try{
+     const r=await fetch(input.value+'/library/metadata/matches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:2,title:'TubeMeta connection check'}),referrerPolicy:'no-referrer'})
+     if(!r.ok||!(await r.json()).MediaContainer)throw Error()
+     status.textContent='Catalog responded. Check connectivity from Plex separately.'
+    }catch{status.textContent='Provider test failed. Check the catalog and server address.'}
+   })
+   button('Replace URL',()=>{if(confirm('Invalidate the current URL? You will need to update Plex.'))load('rotate')})
+   button('Disable',()=>load('disable'))
+  }catch{status.textContent='Could not load or save TubeMeta settings.';button('Retry',()=>load())}
+ }
+ load()
+}
+
+// Only mount the next page when requested so offscreen previews stay idle.
+arrUI.discoveryPage=(track,title,items,render,size=12,initial=size)=>{
+ if(!items.length)return
+ const heading=track.previousElementSibling
+ const more=document.createElement('button')
+ more.type='button';more.className='discoverMore';more.textContent='Discover more'
+ more.setAttribute('aria-label','Discover more · '+title)
+ heading.insertBefore(more,heading.querySelector('.arrSteps'))
+ function appendPage(move){
+  const before=track.childElementCount
+  while(items.length&&track.childElementCount-before<(move?size:Math.max(initial,size)))render(items.shift())
+  if(!items.length)more.remove()
+  const first=track.children[before]
+  if(move&&first){
+   track.scrollBy({left:first.getBoundingClientRect().left-track.getBoundingClientRect().left,behavior:'instant'})
+   first.focus({preventScroll:true})
+  }
+ }
+ more.onclick=()=>appendPage(true)
+ appendPage(false)
+}
+
+arrUI.interests=(host,app,options,refresh)=>{
+ const key=app+'.interests.v1'
+ let saved=[]
+ try{saved=[...new Set(JSON.parse(localStorage.getItem(key)).filter(t=>options.includes(t)))].slice(0,4)}catch{}
+ const bar=document.createElement('div')
+ bar.className='interestBar'
+ const launch=document.createElement('button')
+ launch.type='button'
+ launch.textContent=saved.length?'Edit interests':'Personalize Discover'
+ const summary=document.createElement('small')
+ summary.textContent=saved.join(' · ')||'Choose topics to see first'
+ bar.append(launch,summary)
+ host.prepend(bar)
+ launch.onclick=()=>{
+  const dialog=document.createElement('dialog')
+  dialog.className='interestGuide'
+  dialog.setAttribute('aria-label','Personalize Discover')
+  document.body.append(dialog)
+  dialog.onclose=()=>dialog.remove()
+  const draft=[...saved]
+  function step(review){
+   dialog.innerHTML='<small></small><h2 tabindex="-1"></h2><p></p><div class="interestOptions"></div><p role="status"></p><footer><button>Cancel</button><button></button><button class="primary"></button></footer>'
+   dialog.querySelector('small').textContent=review?'2 of 2':'1 of 2'
+   const title=dialog.querySelector('h2')
+   title.textContent=review?'What should come first?':'What interests you?'
+   dialog.querySelector('p').textContent=review?'Pick your first topic. Your choices are saved in this browser.':'Choose up to four topics. You can change them anytime.'
+   const [cancel,back,next]=dialog.querySelectorAll('footer button')
+   const status=dialog.querySelector('[role=status]')
+   cancel.onclick=()=>dialog.close()
+   back.textContent=review?'Back':'Clear all'
+   back.onclick=()=>{if(!review)draft.length=0;step(false)}
+   next.textContent=review?'Update Discover':'Next'
+   function update(){
+    if(!review)next.textContent=draft.length?'Next':'Use defaults'
+    status.textContent=review?'First on Discover · '+draft[0]:draft.length+' of 4 selected'
+    for(const b of dialog.querySelectorAll('.interestOptions button')){
+     const selected=review?draft[0]===b.textContent:draft.includes(b.textContent)
+     b.setAttribute('aria-pressed',String(selected))
+     b.disabled=!review&&!selected&&draft.length>=4
+    }
+   }
+   for(const topic of review?[...draft]:options){
+    const b=document.createElement('button')
+    b.textContent=topic
+    b.onclick=()=>{
+     const i=draft.indexOf(topic)
+     if(i>=0)draft.splice(i,1)
+     if(review)draft.unshift(topic)
+     else if(i<0)draft.push(topic)
+     update()
+    }
+    dialog.querySelector('.interestOptions').append(b)
+   }
+   next.onclick=()=>{
+    if(!review&&draft.length)return step(true)
+    try{localStorage.setItem(key,JSON.stringify(draft))}catch{status.textContent='Allow browser storage to save your interests.';return}
+    dialog.close();refresh()
+   }
+   update();title.focus()
+  }
+  step(false);dialog.showModal()
+ }
+ return saved
+}
+
+arrUI.conversions=async(host,pod,queue=false)=>{
+ if(queue){
+  const q={Op:'linked'}
+  try{if(!(await api('transcoder',pod?{Transcoder:q}:q)).Linked)return}catch{return}
+ }
+ if(!host||host.querySelector('[data-conversions]'))return
+ const launch=document.createElement('button')
+ launch.type='button';launch.dataset.conversions='';launch.textContent='BrokkrMedia · Optional video conversion'
+ const cards=!queue&&host.querySelector('.arrServers')
+ if(cards){
+  launch.innerHTML='<b>BrokkrMedia</b><small>Optional video conversion and queue management</small><span>Configure →</span>'
+  cards.append(launch)
+ }else host.prepend(launch)
+ launch.onclick=()=>{
+  const d=document.createElement('dialog')
+  d.className='arrConversions'
+  d.setAttribute('aria-label','Video conversions')
+  d.innerHTML=`<div class="spread"><h2>Video conversions</h2><button aria-label="Close">×</button></div>
+  <p role="status">Connecting…</p>
+  <details><summary>BrokkrMedia connection</summary><p>Optional. Downloads and playback work without a server. Pair for manual conversions or enable automatic conversion below.</p>
+  <label>HTTPS server<input type="url" placeholder="https://media-host:8790"></label>
+  <button type="button" class="primary" data-register>Connect with BrokkrMedia</button>
+  <details><summary>Manual pairing</summary><label>Pairing code<input type="password" autocomplete="new-password" placeholder="Paste this app’s private code"></label></details>
+  <label>NAS media prefix<input type="text" value="/volume1"></label>
+  <label>Finished folder on NAS (optional)<input type="text" placeholder="/volume1/brokkr-finished/podarr"></label>
+  <p>Leave blank to receive files over HTTPS. For shared storage, use the NAS path to this client’s finished folder.</p>
+  <label><input type="checkbox"> Convert new video downloads automatically</label>
+  <p>Compatible files stay unchanged. Conversions replace the library file and keep a hidden backup for 24 hours. HDR and extra tracks are skipped.</p>
+  <div class="actions"><button data-op="test">Test connection</button><button data-op="save" class="primary">Test and save</button><button data-op="disconnect">Disable and disconnect</button></div></details>
+  <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
+  <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
+  <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
+  document.body.append(d)
+  const [addr,pair,prefix,finished,auto,filter]=d.querySelectorAll('input')
+  const note=d.querySelector('[role=status]'),list=d.querySelector('.arrJobs')
+  let timer,seq=0,jobs=[],approval=null,cleanup=()=>{}
+  const register=d.querySelector('[data-register]')
+  addr.oninput=pair.oninput=()=>{approval=null;cleanup()}
+  register.onclick=async()=>{
+   let origin
+   try{
+    const u=new URL(addr.value)
+    if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error()
+    origin=u.origin
+   }catch{note.textContent='Enter the HTTPS address of BrokkrMedia.';return}
+   if(location.protocol!=='https:'){note.textContent='Open this app over HTTPS to register, or use manual pairing.';return}
+   const win=window.open('about:blank','_blank')
+   if(!win){note.textContent='Allow pop-ups to connect.';return}
+   register.disabled=true;approval=null
+   let request
+   const receive=e=>{
+    if(!request||e.source!==win||e.origin!==origin)return
+    if(e.data?.type==='brokkr-ready')win.postMessage({type:'brokkr-request',digest:request.Digest,id:request.ID},origin)
+    if(e.data?.type==='brokkr-denied'){note.textContent='Registration declined.';cleanup()}
+    if(e.data?.type==='brokkr-approved'&&e.data.digest===request.Digest&&e.data.cert){
+     approval={Certificate:e.data.cert,Digest:request.Digest}
+     pair.value=''
+     cleanup()
+     send('test')
+    }
+   }
+   window.addEventListener('message',receive)
+   const expires=setTimeout(()=>{note.textContent='Registration expired. Try again.';cleanup()},300000)
+   const closeCheck=setInterval(()=>{if(win.closed){note.textContent='Registration closed. Try again.';cleanup()}},1500)
+   cleanup=()=>{clearInterval(closeCheck);clearTimeout(expires);window.removeEventListener('message',receive);register.disabled=false;cleanup=()=>{}}
+   try{
+    addr.value=origin
+    const q={Op:'register',Config:{Address:origin}}
+    request=await api('transcoder',pod?{Transcoder:q}:q)
+    if(!d.open||!register.disabled){win.close();return}
+    note.textContent='Sign in to BrokkrMedia and approve this app.'
+    win.location.replace(origin+'/#register')
+   }catch(e){cleanup();win.close();note.textContent=e.message}
+  }
+  d.querySelector('button').onclick=()=>d.close()
+  d.onclose=()=>{cleanup();clearTimeout(timer);d.remove()}
+  function paint(){
+   const visible=jobs.filter(j=>(j.Title+' '+j.State).toLowerCase().includes(filter.value.toLowerCase()))
+   list.replaceChildren()
+   const count=document.createElement('p');count.textContent=visible.length+' videos';list.append(count)
+   for(const j of visible){
+    const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
+    label.textContent=j.Title
+    detail.textContent=[j.State,j.State==='Encoding'?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
+    row.append(label,detail)
+    function action(op,name){const b=document.createElement('button');b.textContent=name;b.dataset.op=op;b.dataset.id=j.ID;row.append(b)}
+    if(j.State==='Eligible')action('convert','Convert')
+    if(['Failed','Cancelled'].includes(j.State))action('retry','Retry')
+    if(['Queued','Waiting'].includes(j.State))action('first','Move first')
+    if(['Queued','Waiting','Checking','Encoding','Receiving'].includes(j.State))action('cancel','Cancel')
+    list.append(row)
+   }
+  }
+  filter.oninput=paint
+  async function send(Op,ID='',initial=false){
+   const n=++seq;clearTimeout(timer)
+   const q={Op,ID,...(approval||{})}
+   if(['test','save'].includes(Op))q.Config={Address:addr.value,Pair:pair.value,Prefix:prefix.value,Finished:finished.value.trim(),Auto:auto.checked}
+   try{
+    const x=await api('transcoder',pod?{Transcoder:q}:q)
+    if(!d.open||n!==seq)return
+    if(initial||Op==='save'||Op==='disconnect'){
+     approval=null
+     addr.value=x.Config.Address;prefix.value=x.Config.Prefix||'/volume1';finished.value=x.Config.Finished||'';auto.checked=x.Config.Auto;pair.value=''
+     pair.placeholder=x.Linked?'Paired · leave blank to keep':'Paste this app’s private code'
+     d.querySelector('details').open=!x.Linked
+    }
+    note.textContent=[approval?'Approved · Test and save to finish':x.Linked?'Paired':'Not paired',x.Paused?'Paused':'',x.Note].filter(Boolean).join(' · ')
+    d.querySelector('[data-op=disconnect]').hidden=!x.Linked
+    d.querySelector('section').hidden=!x.Linked
+    const pause=d.querySelector('[data-op=pause],[data-op=resume]')
+    pause.dataset.op=x.Paused?'resume':'pause';pause.textContent=x.Paused?'Resume queue':'Pause queue'
+    jobs=x.Jobs||[];paint()
+    if(x.Linked&&!x.Paused&&jobs.some(j=>['Queued','Waiting','Checking','Encoding','Receiving'].includes(j.State)))timer=setTimeout(()=>send('status'),3000)
+   }catch(e){note.textContent=e.message}
+  }
+  d.onclick=async e=>{
+   const b=e.target.closest('[data-op]');if(!b)return
+   if(b.dataset.op==='convert'&&!await arrConfirm('Convert '+(b.dataset.id==='all'?'all eligible videos':'this video')+'?','The verified MP4 will replace the original. A hidden backup is retained for 24 hours.'))return
+   if(b.dataset.op==='save'&&auto.checked&&!await arrConfirm('Enable automatic conversion?','New videos will be replaced with verified MP4s. Backups expire after 24 hours.'))return
+   b.disabled=true;await send(b.dataset.op,b.dataset.id);b.disabled=false
+  }
+  d.showModal();send('status','',true)
+ }
+}
+
+arrUI.plexLogin=(form,dialog,status,pod,previous,setSession)=>{
+ const button=form.querySelector('[data-login]'),server=form.elements.Address
+ const controls=['Section','Audio','Video'].map(k=>form.elements[k]).filter(Boolean)
+ const saved=controls.map(el=>el.value)
+ const active=()=>form.isConnected&&dialog.open
+ let session='',sequence=0
+ const call=(Action,Address)=>pod?api(Action,{Server:{Session:session,Address}}):api('connect',{Action,Session:session,Plex:Address})
+ async function libraries(){
+  const n=++sequence,address=server.value
+  controls.forEach(el=>{el.options.length=1})
+  status.textContent='Loading Plex libraries…'
+  try{
+   const list=await call('plexLibraries',address)
+   if(!active()||sequence!==n)return
+   controls.forEach((el,i)=>{
+    for(const item of list)el.add(new Option(item.Title+' · '+item.Type,item.Key))
+    if(previous===address&&list.some(item=>item.Key===saved[i]))el.value=saved[i]
+   })
+   status.textContent=list.length?'Signed in. Choose your libraries and save.':'No compatible libraries found.'
+  }catch(e){if(n===sequence)status.textContent=e.message}
+ }
+ server.onchange=libraries
+ button.onclick=async()=>{
+  const win=window.open('about:blank','_blank')
+  if(win)win.opener=null
+  button.disabled=true
+  status.textContent='Contacting Plex…'
+  try{
+   const start=await call('plexStart')
+   if(!active()){win?.close();return}
+   session=start.Session
+   win?.location.replace(start.URL)
+   const link=document.createElement('a')
+   link.target='_blank';link.rel='noopener';link.href=start.URL;link.textContent='Open Plex sign-in ↗'
+   status.replaceChildren('Approve '+(pod?'PodArr':'PlayArr')+' on Plex. ',link)
+   while(active()){
+    await new Promise(resolve=>setTimeout(resolve,2000))
+    if(!active())return
+    const reply=await call('plexPoll')
+    if(!active())return
+    if(reply.Pending)continue
+    setSession(session)
+    server.replaceChildren(...reply.Servers.map(s=>new Option(s.Name+' · '+new URL(s.URL).host,s.URL)))
+    server.value=reply.Servers.find(s=>s.URL===previous)?.URL||reply.Servers.find(s=>s.Name.endsWith('Local'))?.URL||reply.Servers[0].URL
+    await libraries()
+    break
+   }
+  }catch(e){status.textContent=e.message;win?.close()}finally{button.disabled=false}
+ }
+}

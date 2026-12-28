@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTranscoderSwapRollback(t *testing.T) {
+	base := t.TempDir()
+	for _, path := range []string{"a.mp4", "b.mkv"} {
+		os.WriteFile(filepath.Join(base, path), []byte("original"), 0644)
+		fi, _ := os.Stat(filepath.Join(base, path))
+		os.WriteFile(filepath.Join(base, "stage"), []byte("new"), 0644)
+		j := arrJob{ID: "test", arrItem: arrItem{Base: base, Path: path, Size: fi.Size(), Modified: fi.ModTime().UnixNano()}}
+		e := arrSwap(j, "stage", arrResponse{Size: 3}, func(string, os.FileInfo) error { return errors.New("db") })
+		b, _ := os.ReadFile(filepath.Join(base, path))
+		if e == nil || string(b) != "original" {
+			t.Fatal(e, string(b))
+		}
+	}
+}
+func TestArrTLS(t *testing.T) {
+	bin := os.Getenv("ARR_TEST_BIN")
+	if bin == "" {
+		t.Skip("Set ARR_TEST_BIN to run worker integration")
+	}
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		c := exec.Command(bin, args...)
+		c.Dir = dir
+		b, e := c.CombinedOutput()
+		if e != nil {
+			t.Fatal(e, string(b))
+		}
+		return strings.TrimSpace(string(b))
+	}
+	run("init")
+	if os.Getenv("SHARED_TEST") != "" {
+		run("webcert")
+	}
+	wrong := run("pair", arrName)
+	code := run("pair", arrName)
+	l, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	base := filepath.Join(dir, "share")
+	os.Mkdir(base, 0700)
+	finished := filepath.Join(dir, "finished")
+	os.Mkdir(finished, 0700)
+	config, _ := json.Marshal(map[string]any{"Finished": map[string]string{arrName: finished}, "Listen": addr, "Encoder": "cpu", "Roots": map[string]any{arrName: map[string]string{"share": base}}})
+	os.WriteFile(filepath.Join(dir, "config.json"), config, 0600)
+	c := exec.Command(bin)
+	c.Dir = dir
+	c.Stderr = os.Stderr
+	if e = c.Start(); e != nil {
+		t.Fatal(e)
+	}
+	defer func() { c.Process.Kill(); c.Wait() }()
+	cfg := arrConfig{Address: "https://" + addr, Pair: code, Prefix: dir}
+	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+	defer stop()
+	var x arrResponse
+	for i := 0; i < 30; i++ {
+		x, _, e = cfg.call(ctx, arrJob{Op: "test"}, nil)
+		if e == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if e != nil || x.State != "Connected" {
+		t.Fatal(e, x)
+	}
+	bad := cfg
+	bad.Pair = wrong
+	if _, _, e = bad.call(ctx, arrJob{Op: "test"}, nil); e == nil {
+		t.Fatal("old credential accepted")
+	}
+	a := &App{}
+	a.arr.dir = dir
+	out := httptest.NewRecorder()
+	a.arrAction(out, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "save", Config: cfg})
+	if out.Code != 200 || strings.Contains(out.Body.String(), strings.Split(code, ".")[2]) {
+		t.Fatal("credential storage")
+	}
+	f := filepath.Join(base, "sample.mkv")
+	if e = exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240", "-t", "1", "-c:v", "mpeg4", f).Run(); e != nil {
+		t.Fatal(e)
+	}
+	st, _ := os.Stat(f)
+	job := arrJob{Op: "scan", ID: "test", arrItem: arrItem{Path: "sample.mkv", Base: base, Size: st.Size(), Modified: st.ModTime().UnixNano()}}
+	x, _, e = cfg.call(ctx, job, func(arrResponse) {})
+	if e != nil || x.State != "Eligible" {
+		t.Fatal(e, x)
+	}
+	job.Op = "convert"
+	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})
+	if e != nil || x.State != "Ready" {
+		t.Fatal(e, x)
+	}
+	if os.Getenv("SHARED_TEST") != "" {
+		shared := cfg
+		shared.Finished = finished
+		if check, _, err := shared.call(ctx, arrJob{Op: "test"}, nil); err != nil || check.State != "Connected" {
+			t.Fatal(check, err)
+		}
+		shared.Finished = base
+		if check, _, _ := shared.call(ctx, arrJob{Op: "test"}, nil); check.State == "Connected" {
+			t.Fatal("wrong mapping accepted")
+		}
+		shared.Finished = finished
+		staged, local, err := shared.call(ctx, job, func(arrResponse) {})
+		if err != nil || staged.State != "Ready" || staged.File == "" {
+			t.Fatal(staged, err)
+		}
+		if _, err = os.Stat(filepath.Join(finished, staged.File)); err != nil {
+			t.Fatal(err)
+		}
+		tmp, x = local, staged
+	}
+	if e = arrSwap(job, tmp, x, func(string, os.FileInfo) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = os.Stat(filepath.Join(base, "sample.mp4")); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = os.Stat(filepath.Join(base, ".arr-test.bak")); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestOptionalWorker(t *testing.T) {
+	a := &App{}
+	dir := t.TempDir()
+	a.startArr(dir)
+	a.arrNew("missing", "missing")
+	for _, op := range []string{"linked", "status", "scan"} {
+		out := httptest.NewRecorder()
+		a.arrAction(out, httptest.NewRequest("POST", "/", nil), arrCommand{Op: op})
+		if op == "scan" && out.Code != 400 || op != "scan" && !strings.Contains(out.Body.String(), `"Linked":false`) {
+			t.Fatal(out.Body.String())
+		}
+	}
+	files, _ := os.ReadDir(dir)
+	if a.arr.loop || a.arr.Config.Auto || len(a.arr.Jobs) != 0 || len(files) != 0 {
+		t.Fatal("unconfigured client activated conversion")
+	}
+}
+
+func TestBrowserRegistration(t *testing.T) {
+	a := &App{}
+	a.arr.dir = t.TempDir()
+	invoke := func(address string) *httptest.ResponseRecorder {
+		out := httptest.NewRecorder()
+		a.arrAction(out, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "register", Config: arrConfig{Address: address}})
+		return out
+	}
+	if invoke("http://worker").Code != 400 {
+		t.Fatal("insecure registration")
+	}
+	res := invoke("https://worker:8790")
+	if res.Code != 200 || a.arr.pending == "" || strings.Contains(res.Body.String(), a.arr.pending) || !strings.Contains(res.Body.String(), "Digest") {
+		t.Fatal("invalid handshake")
+	}
+	out := httptest.NewRecorder()
+	a.arrAction(out, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "save", Certificate: "wrong", Digest: "invalid", Config: arrConfig{Address: "https://worker:8790"}})
+	if out.Code != 400 || a.arr.Config.Pair != "" {
+		t.Fatal("unverified client")
+	}
+}

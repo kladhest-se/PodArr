@@ -1,0 +1,12 @@
+services:
+  podarr:
+    build: .
+    user: "${PODARR_UID:-1000}:${PODARR_GID:-1000}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PODARR_PASSWORD: "${PODARR_PASSWORD:?Set a private password in .env}"
+    volumes:
+      - ./data:/data
+      - ./media:/media

@@ -1,0 +1,6 @@
+/dist/
+/data/
+/media/
+/podarr
+.env
+.DS_Store

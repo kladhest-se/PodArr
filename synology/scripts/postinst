@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+umask 077
+fail() {
+  printf 'PodArr setup failed — %s\n' "$1" >&2
+  if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+    printf 'PodArr setup failed — %s\n' "$1" > "$SYNOPKG_TEMP_LOGFILE" || :
+  fi
+  exit 1
+}
+echo "PodArr postinst started as $(id -un) group $(id -gn)" >&2
+[ -n "${SYNOPKG_PKGVAR:-}" ] && [ -w "$SYNOPKG_PKGVAR" ] || fail "Package data directory is unavailable or not writable."
+
+[ -n "${SYNOPKG_PKGDEST:-}" ] && [ -x "$SYNOPKG_PKGDEST/bin/podarr" ] || fail "Package executable is unavailable."
+if detail=$("$SYNOPKG_PKGDEST/bin/podarr" init-dsm 2>&1); then
+  echo "PodArr postinst completed" >&2
+else
+  fail "${detail:-Application initialization failed}"
+fi

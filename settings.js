@@ -1,0 +1,286 @@
+let prefs, draft, section='',dirty=false,previewTimer,previewID=0
+const podGroups=[["Library", [["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Sources", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"], ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]], ["Downloads & automation", [["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"], ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]], ["Application", [["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"], ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"], ["Media Servers","Playback sync, file matches and history","M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"], ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"], ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]]]
+const sections=podGroups.flatMap(g=>g[1].map(row=>row[0]))
+const kinds=['Audio','Video']
+function applyPrefs(){
+ $('instance').textContent=document.title=prefs.Name
+ document.body.classList.toggle('compact',prefs.Compact)
+}
+async function navigate(next){
+ if(view==='Settings'&&next!=='Settings'&&dirty&&!await sidePanel('Unsaved settings','Your changes have not been saved.',['Discard changes']))return
+ if(next==='Settings'&&view!=='Settings'){
+ if(!prefs)return notify('Settings unavailable. Reload the page.')
+ draft=structuredClone(prefs);dirty=false
+ }
+ go(next)
+ if(libraryViews.includes(next))await load()
+}
+function valueOfSetting(key){
+ return key.split('.').reduce((obj,part)=>obj[part],draft)
+}
+function setValue(key,value){
+ const parts=key.split('.'),field=parts.pop()
+ const target=parts.length?draft[parts[0]]:draft
+ target[field]=value
+ dirty=JSON.stringify(draft)!==JSON.stringify(prefs)
+ $('savePrefs').disabled=!dirty
+ $('saveStatus').textContent=dirty?'Unsaved changes':''
+ if(parts.length)queuePreview()
+}
+function field(key,title,help='',choices=null){
+ const value=valueOfSetting(key)
+ const id='pref-'+key
+ let control
+ if(choices){
+ control='<select id="'+id+'" data-key="'+key+'">'+choices.map(([v,label])=>`<option value="${esc(v)}" ${value===v?'selected':''}>${esc(label)}</option>`).join('')+'</select>'
+ }else if(typeof value==='boolean'){
+ control=`<input id="${id}" type="checkbox" data-key="${key}" ${value?'checked':''}>`
+ }else{
+ control=`<input id="${id}" data-key="${key}" type="${typeof value==='number'?'number':'text'}" spellcheck="false" value="${esc(value)}">`
+ }
+ if(key.endsWith('.Root'))control+='<button data-browse="'+key+'">Browse…</button>'
+ return `<div class="setting"><div><label for="${id}">${esc(title)}</label><small>${esc(help)}</small></div><div class="settingValue">${control}</div></div>`
+}
+function podcastNames(k){
+ const lib=draft[k]
+ const parts=[
+  {key:'Folder',label:'Folder name',tokens:['show','kind','id'],preset:'{show} [{id}]',help:'Include {show} or {id}.'},
+  {key:'Seasons',label:'Group by season'},
+  {key:'Season',label:'Season folder',tokens:['show','season','kind'],preset:'Season {season}'},
+  {key:'File',label:'Episode filename',tokens:['show','kind','id','title','date','season','episode','number','format'],preset:'{title} [{id}]',help:'Include {title}, {number} or {id}. PodArr adds the extension.'}
+ ]
+ editMediaNames(k+' Podcasts',parts.map(f=>({...f,value:f.key==="Season"?(lib.Season||f.preset):lib[f.key],limit:f.key==="Season"?128:200})),
+  values=>api('naming',{Settings:{...draft,[k]:{...lib,...values}},Kind:k}),
+  values=>{for(const [name,value] of Object.entries(values))setValue(k+'.'+name,value)})
+}
+async function podcastImport(b){
+ if(dirty)return notify('Save or discard changes before importing.')
+ const Kind=b.dataset.import,Directory=prefs[Kind].Root
+ const host=importPanel(Kind+' podcasts',Directory)
+ try{
+  const {Files,Token,Skipped}=await api('reviewRoot',{Kind,Directory})
+  if(!host.isConnected)return
+  const skipped=Skipped?' '+Skipped+' podcasts could not be scanned.':''
+  if(!Files?.length){host.textContent='No matching files. Add the podcast feed first and check episode filenames.'+skipped;return}
+  host.innerHTML='<p>Match files to subscribed episodes. Files stay in place.'+esc(skipped)+'</p><button class="primary">Import '+Files.length+' files</button><ul>'+Files.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>'
+  const apply=host.querySelector('button')
+  apply.onclick=async()=>{
+   apply.disabled=true
+   try{
+    const count=await api('importRoot',{Kind,Directory,Query:Token})
+    host.textContent=count+' files matched'
+    await load()
+   }catch(e){host.textContent=e.message}
+  }
+ }catch(e){host.textContent=e.message}
+}
+function queuePreview(){
+ clearTimeout(previewTimer)
+ const n=++previewID
+ if(section!=='Media Management')return
+ previewTimer=setTimeout(()=>kinds.forEach(async Kind=>{
+ const target=$('sample'+Kind)
+ if(!target)return
+ try{
+ const result=await api('naming',{Settings:draft,Kind})
+ if(n===previewID){target.textContent=result;target.classList.remove('danger')}
+ }catch(e){if(n===previewID){target.textContent=e.message;target.classList.add('danger')}}
+ }),180)
+}
+function settingsContent(){
+ const group=(title,body)=>'<section class="panel"><h2>'+esc(title)+'</h2>'+body+'</section>'
+ const options=id=>Array.from($(id).options,o=>[o.value,o.textContent])
+ const sample=k=>'<div class="sample"><small>Example path</small><code id="sample'+k+'"></code></div>'
+ const both=fn=>kinds.map(k=>group(k+' Podcasts',fn(k))).join('')
+ switch(section){
+ case 'Media Management':return '<p>Choose one root per media type. Changing a root clears that library and its queue. Files stay in place. Add subscriptions again, then use Import to match files by filename.</p>'+both(k=>`<div class="mediaRoot"><label for="pref-${k}.Root">Root folder</label><div class="rootLine"><input id="pref-${k}.Root" data-key="${k}.Root" value="${esc(draft[k].Root)}" required pattern="/.*"><button data-browse="${k}.Root">Browse…</button><button data-import="${k}">Import</button><button data-names="${k}">Edit naming</button></div>${sample(k)}</div>`)
+ case 'Downloads':return group('Queue',field('Pause','Pause new downloads','Active transfers will finish.')+
+ field('Retries','Automatic retries','0–8 attempts, starting at 30 seconds with exponential backoff.')+
+ '<details data-advanced><summary>Transfer limits and schedule</summary>'+field('PerHost','Transfers per provider or host','0 uses library limits only.')+
+ field('LimitKB','KiB/s per transfer','0 for unlimited.')+
+ field('PeakRate','Scheduled KiB/s per new transfer','0 disables. The lower limit wins.')+
+ field('PeakStart','Start hour (0–23)','Server time.')+field('PeakEnd','End hour (0–23)','Exclusive. Equal hours disable the schedule.')+
+ field('ReserveMB','Minimum free space in MiB','0 disables the reserve.')+
+ field('StartHour','Start hour','Server time, 0–23. Matching hours allow downloads all day.')+
+ field('EndHour','Stop starting downloads','Server time, 0–23.')+
+ field('Staging','Separate temporary files','Use .podarr-staging on the destination share.')+'</details>'+
+ field('Sidecars','Write JSON metadata','Save episode details and chapter or transcript links beside new files.'))+both(k=>field(k+'.Parallel','Parallel downloads','Maximum active transfers in this library.',[1,2,3,4,5,6].map(n=>[n,n]))+field(k+'.Monitor','Monitor by default','Select Future when adding a show. Turn off to default to manual downloads.')+field(k+'.Keep','Retention for new shows','Limited retention removes older managed downloads. Existing subscriptions keep their rules.',[0,5,10,25,50].map(n=>[n,n?'Keep latest '+n:'Keep all'])))
+ case 'Quality':return group('Audio podcasts',
+ field('Convert','Audio format','Keep the source file to avoid re-encoding. MP3 and M4A include episode tags.',[['','Original'],['mp3','MP3'],['m4a','M4A'],['aac','AAC']])+
+ field('Bitrate','Bitrate','Applies only when converting audio.',[0,64,96,128,160,192,256,320].map(n=>[n,n?n+' kbps':'Default (160 kbps)'])))+
+ group('Video podcasts',field('Height','Maximum resolution','YouTube and Vimeo prefer H.264 and AAC in MP4 for Plex and Apple TV. RSS downloads keep the original file.',arrUI.resolutions()))
+ case 'Sources':return group('Discovery defaults',field('Country','Apple Podcasts region','Used for searches and charts.',options('country'))+field('Language','Feed language','Prefer matching directory results and keep shows with unknown language.',options('language')))+group('All directories', '<p class="muted">Choose which services receive searches from All directories. Direct searches and pasted links remain available.</p>'+[['NoApple','Apple Podcasts'],['NoSR','Sveriges Radio'],['NoGPodder','gPodder'],['NoIndex','Podcast Index']].map(([key,title])=>field(key,'Exclude '+title,key==='NoIndex'?'Requires configured API credentials.':'')).join(''))
+ case 'Automation':return group('Database',field('DailyBackup','Daily backup','Save one database snapshot per day while running. ')+field('BackupKeep','Daily backups to keep','0 keeps all. Only scheduled snapshots are rotated.'))+group('Automatic cleanup', '<p>These settings delete managed downloads across both libraries. Zero disables a limit. The newest files take priority.</p>'+field('ExpireDays','Days since download','Remove downloads older than this many days.')+field('ShowLimitMB','MiB per podcast','Files larger than the limit can be removed immediately.')+field('RemovePlayed','Remove played episodes','Includes episodes marked played manually.')+field('PlayedDays','Days to keep after playback','Requires Remove played episodes. Zero allows immediate cleanup. Other limits still apply.'))+group('Connections','<p>Configure Plex, Jellyfin, Discord, Telegram, ntfy and webhooks in connect.json in the data folder. For Plex, set Plex to the server URL, PlexSection to the library number as a string and PlexToken to the server token. For separate libraries use PlexAudioSection and PlexVideoSection with the base URL. A full refresh URL targets one section. Credentials stay on the server. Check History for failures.</p>')
+ case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Embed show art and Plex tags in new original MP3 downloads without re-encoding audio. Also embeds art in converted MP3 and M4A episodes.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))
+ case 'General':return group('Server',field('Name','Instance name','Shown in the header and browser tab.')+field('Minutes','Refresh interval','Minutes between automatic feed checks, from 5 to 1440.'))
+ case 'Media Servers':return '<div class="connectionState" id="linkState"></div><button data-pref-page="Connections">Manage connections</button><div id="mediaServers"></div>'
+ case 'Connections':return group('Media servers',`<p>Point your media server at the folders in Media Management. After a successful download, PodArr asks it to refresh the library.</p>
+ <div class="connectionState" id="linkState"></div>
+ <div class="arrServers">${['Plex','Jellyfin'].map(name=>`<button data-server="${name}"><b>${name}</b><small>${name==='Plex'?'Refresh specific audio and video libraries':'Refresh the server library after downloads'}</small><span>Configure →</span></button>`).join('')}</div>
+ <button data-tool="connections">Test saved connections</button>`)+group('Notifications','<p>Configure Discord, Telegram, ntfy or a webhook in connect.json. The media server controls preserve these settings.</p>')
+ case 'Security':return webAccessPanel(group)+group('Access & API','<div class="connectionState" id="linkState"></div>'+desk.apiCopy()+control('token','Create or replace API key')+control('disable','Revoke API key'))
+ case 'Appearance':return group('This browser',desk.densityControl())+group('Interface',field('Home','Start page','', ['Home','Library','Audio','Video','Queue','Downloads','Wanted','Calendar','Listen'].map(x=>[x,kinds.includes(x)?x+' Podcasts':x]))+field('Compact','Compact episode rows'))
+ }
+}
+function updateConnectionStatus(){
+ const state=$('linkState')
+ if(state)api('linkState').then(x=>{state.innerHTML=['Plex','Jellyfin','API'].map(k=>`<span data-ok="${x[k]}">● ${k} · ${x[k]?'Configured':'Not configured'}</span>`).join('')+['Plex','Plex audio','Plex video','Jellyfin','Discord','Webhook','ntfy','Telegram'].map(desk.stamp).join('')}).catch(()=>state.textContent='Connection status unavailable')
+}
+function settingsPage(){
+ document.querySelectorAll('nav .prefLinks button').forEach(b=>b.classList.toggle('active',b.textContent===section))
+ const cards=()=>podGroups.map(([title,items])=>`<h3>${title}</h3>`+items.map(([name,desc,path])=>`<button data-pref-page="${name}"><b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${name}</b><small>${desc}</small></button>`).join('')).join('')
+ $('main').innerHTML=`<div class="bar"><h2>Settings${section?' · '+section:''}</h2><input id="findSetting" type="search" aria-label="Search settings" placeholder="Search settings"><div class="actions">${section?'<button id="allPrefs">All settings</button>':''}<button type="button" data-guide>Setup guide</button><button type="button" id="toggleAdvanced">${pref('Advanced')==='yes'?'Hide':'Show'} advanced</button><small id="saveStatus"  role="status">${dirty?'Unsaved changes':''}</small><button id="discard" ${(section&&!['Connections','Media Servers'].includes(section))||dirty?'':'hidden'}>Discard</button><button class="primary" id="savePrefs" ${dirty?'':'disabled'} ${(section&&!['Connections','Media Servers'].includes(section))||dirty?'':'hidden'}>Save changes</button></div></div><div id="settingHits"></div><div id="controls" class="${section?'body workspace':'settingsList'}">${section?settingsContent():cards()}</div>`
+ function openSection(name){section=name;settingsPage();$('main').scrollTop=0}
+ if($('allPrefs'))$('allPrefs').onclick=()=>openSection('')
+ $('controls').querySelectorAll('[data-pref-page]').forEach(b=>b.onclick=()=>openSection(b.dataset.prefPage))
+ updateConnectionStatus()
+ if(section==='Media Servers'){tubeMetaPanel($('mediaServers'),'YouTube video podcasts and playlists');desk.mediaServers($('mediaServers'))}
+ for(const b of $('controls').querySelectorAll('[data-server]'))b.onclick=()=>editServer(b.dataset.server).catch(err=>notify(err.message,'error'))
+ if(section==='Connections')arrUI.conversions($('controls'),true)
+ const settingsHost=$('controls')
+ const advanced=$('toggleAdvanced')
+ function toggleAdvanced(on){
+  advanced.textContent=(on?'Hide':'Show')+' advanced'
+  settingsHost.querySelectorAll('details[data-advanced]').forEach(x=>x.open=on)
+ }
+ advanced.hidden=!!section&&!settingsHost.querySelector('[data-advanced]')
+ advanced.onclick=()=>{const on=pref('Advanced')!=='yes';remember('Advanced',on?'yes':'no');toggleAdvanced(on)}
+ toggleAdvanced(pref('Advanced')==='yes')
+ if(section)api('defaults').then(d=>desk.defaultsFor(settingsHost,d)).catch(()=>{})
+ $('findSetting').oninput=e=>{
+ const query=e.target.value.toLowerCase().trim(),box=$('settingHits')
+ box.replaceChildren();if(!section)$('controls').hidden=!!query
+ if(!query)return
+ const prev=section
+ for(const name of sections){
+ section=name
+ const tpl=document.createElement('template');tpl.innerHTML=settingsContent()
+ for(const label of tpl.content.querySelectorAll('label[for]')){
+ if(!(name+' '+label.parentElement.textContent).toLowerCase().includes(query))continue
+ const btn=document.createElement('button');btn.textContent=name+' · '+label.textContent
+ desk.highlight(btn,query)
+ btn.onclick=()=>{section=name;settingsPage();const field=$(label.htmlFor);if(field?.closest('details'))field.closest('details').open=true;field?.focus()}
+ box.append(btn)
+ }
+ }
+ section=prev
+ if(!box.children.length)box.textContent='No matching settings'
+ }
+ const conversion=$('pref-Convert')
+ if(conversion){
+ const updateBitrate=()=>{$('pref-Bitrate').closest('.setting').hidden=!conversion.value}
+ conversion.addEventListener('input',updateBitrate)
+ updateBitrate()
+ }
+ $('controls').oninput=e=>{
+ const b=e.target,key=b.dataset.key
+ if(!key)return
+ const old=valueOfSetting(key)
+ setValue(key,typeof old==='boolean'?b.checked:typeof old==='number'?Number(b.value):b.value)
+ }
+
+ for(const b of settingsHost.querySelectorAll('[data-names]'))b.onclick=()=>podcastNames(b.dataset.names)
+ for(const b of settingsHost.querySelectorAll('[data-import]'))b.onclick=()=>podcastImport(b)
+ $('main').querySelectorAll('[data-browse]').forEach(b=>b.onclick=()=>browseFolders(b.dataset.browse,''))
+ $('discard').onclick=()=>{draft=structuredClone(prefs);dirty=false;settingsPage()}
+ $('savePrefs').onclick=async()=>{
+ const invalid=$('main').querySelector('[data-key]:invalid')
+ if(invalid){toggleAdvanced(true);invalid.reportValidity();return}
+ if(!dirty)return
+ const affected=['Audio','Video'].filter(k=>draft[k].Root.trim().replace(/\/+$/,'')!==prefs[k].Root.trim().replace(/\/+$/,''))
+ if(affected.length&&!window.confirm('Change root folders for '+affected.join(' and ')+' Podcasts? This removes all subscriptions and queued downloads for these types. Files stay in place. Add podcasts again and use Import to match existing files.'))return
+ if((draft.RemovePlayed&&draft.PlayedDays<prefs.PlayedDays||['RemovePlayed','ShowLimitMB','ExpireDays','BackupKeep'].some(k=>draft[k]&&draft[k]!==prefs[k]))&&!await confirmCleanup('Review automatic cleanup','Enable cleanup',{Settings:draft,Customize:true},'Cleanup runs after downloads and during scheduled checks. Older scheduled backups beyond the backup limit will also be removed.'))return
+ $('main').inert=true
+ try{
+ prefs=await api('saveSettings',{Settings:draft})
+ if(affected.length){++seq;library=library.filter(c=>!affected.includes(c.Kind));selected=''}
+ draft=structuredClone(prefs);dirty=false;applyPrefs()
+ if(view==='Settings'){settingsPage();$('saveStatus').textContent='Saved'}
+ }catch(e){notify(e.message)}
+ finally{$('main').inert=false}
+ }
+ queuePreview()
+}
+async function browseFolders(key,path){
+ const dialog=$('folders')
+ try{
+ const r=await fetch('/folders?path='+encodeURIComponent(path))
+ if(!r.ok)throw Error(await r.text())
+ const data=await r.json()
+ dialog.innerHTML='<h2>Select '+key.split('.')[0].toLowerCase()+' folder</h2><p class="muted">'+esc(path||'Available media folders')+'</p><div id="folderList"></div><div class="actions"><button id="dismiss">Cancel</button><button id="use" class="primary" '+(path?'':'disabled')+'>Use this folder</button></div>'
+ const add=(name,dir)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>browseFolders(key,dir);$('folderList').append(b)}
+ if(path)add('‹ Parent folder',data.Parent)
+ for(const dir of data.Folders)add(path?'▸ '+dir.split('/').pop():dir,dir)
+ $('dismiss').onclick=()=>dialog.close()
+ $('use').onclick=()=>{setValue(key,path);$('pref-'+key).value=path;dialog.close()}
+ if(!dialog.open)dialog.showModal()
+ }catch(e){notify(e.message);if(dialog.open)dialog.close()}
+}
+window.addEventListener('beforeunload',e=>{if(view==='Settings'&&dirty){e.preventDefault();e.returnValue=''}})
+
+async function editServer(name){
+ const state=await api('linkState')
+ if(section!=='Connections'||view!=='Settings')return
+ const plex=name==='Plex',address=state[name+'URL']||'',saved=state[name]||address
+ const dialog=document.createElement('dialog')
+ dialog.className='side'
+ dialog.setAttribute('aria-label',name)
+ dialog.innerHTML=`<form class="arrServerForm">
+ <div class="spread"><h2>${name}</h2><button type="button" aria-label="Close">×</button></div>
+ <div class="drawerBody">
+ ${plex?`<button type="button" class="primary" data-login>${saved?'Reconnect':'Sign in'} with Plex</button>
+ <label>Server<select required name="Address"><option value="${esc(address)}">${esc(address||'Sign in to discover servers')}</option></select></label>
+ <p>Select a default library or choose both audio and video libraries.</p>
+ ${['Section','Audio','Video'].map((key,i)=>`<label>${['Default','Audio','Video'][i]} library<select name="${key}"><option value="">${i?'Use default':'None'}</option>${state[key]?`<option selected value="${esc(state[key])}">Saved library ${esc(state[key])}</option>`:''}</select></label>`).join('')}`:
+ `<label>Server URL<input type="url" required name="Address" value="${esc(address)}" placeholder="http://server:8096"></label>
+ <label>API key<input type="password" name="Token" autocomplete="off" ${state[name]?'placeholder="Saved · leave blank to keep"':'required'}></label>`}
+ <p>Test checks access without triggering a scan. Saving enables automatic refresh after downloads.</p>
+ <p role="status" aria-live="polite"></p></div>
+ <div class="spread">${saved?'<button type="button" class="danger" data-remove>Disconnect</button>':''}<button type="button" data-test>Test</button><button class="primary">Save</button></div></form>`
+ document.body.append(dialog)
+ const form=dialog.querySelector('form'),result=form.querySelector('[role=status]')
+ dialog.onclose=()=>dialog.remove()
+ form.querySelector('[aria-label=Close]').onclick=()=>dialog.close()
+ let session=''
+ if(plex)arrUI.plexLogin(form,dialog,result,true,address,id=>session=id)
+ async function submit(Operation){
+  if(Operation==='remove'){
+   if(!await sidePanel('Disconnect '+name+'?','Remove the saved credentials and stop automatic library refreshes. Your files will stay in place.',['Disconnect']))return
+  }else if(!form.reportValidity())return
+  const Server={Name:name,Operation,Session:session,...(Operation==='remove'?{}:Object.fromEntries(new FormData(form)))}
+  const actions=form.querySelectorAll('button:not([aria-label])')
+  actions.forEach(b=>b.disabled=true)
+  result.textContent=Operation==='test'?'Testing connection…':'Saving…'
+  try{
+   const response=await api('mediaServer',{Server})
+   if(Operation==='test'){
+    result.textContent=Object.entries(response).map(([k,v])=>k+' · '+v).join(' / ')
+    return
+   }
+   dialog.close()
+   updateConnectionStatus()
+   notify(name+(Operation==='remove'?' disconnected':' saved'))
+  }catch(err){result.textContent=err.message}
+  finally{actions.forEach(b=>b.disabled=false)}
+ }
+ form.onsubmit=e=>{e.preventDefault();submit('save')}
+ form.querySelector('[data-test]').onclick=()=>submit('test')
+ const remove=form.querySelector('[data-remove]')
+ if(remove)remove.onclick=()=>submit('remove')
+ dialog.showModal()
+}
+
+function webAccessPanel(group){
+ const mode=document.documentElement.dataset.accessMode
+ return group('Web interface',mode==='disabled'?'<p>Sign-in is disabled. Configure credentials in the package or container to enable it.</p>':'<label><input id="requireLogin" type="checkbox" '+(mode==='protected'?'checked':'')+'> Require sign-in</label><p>When off, anyone who can reach PodArr has full administrator access, including settings and the API key. Use only on a trusted network.</p><button type="button" class="primary" id="saveAccess">Save access</button>')
+}
+document.addEventListener('click',async e=>{
+ if(e.target.id!=='saveAccess')return
+ const Open=!$('requireLogin').checked
+ if(Open&&!await arrConfirm('Disable sign-in','Allow everyone who can reach PodArr to manage files, settings and API keys?'))return
+ try{
+ const r=await fetch('/web-access',{method:'POST',headers:{'X-PodArr':'1','Content-Type':'application/json'},body:JSON.stringify({Open})})
+ if(!r.ok)throw Error(await r.text())
+ location.reload()
+ }catch(err){notify(err.message,'error')}
+})

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+pw=${wizard_pass:-}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then exit 0; fi
+if [ -z "$pw${wizard_confirm:-}" ]; then exit 0; fi
+if [ "${#pw}" -lt 12 ] || [ "${#pw}" -gt 256 ] || [ "$pw" != "${wizard_confirm:-}" ]; then
+  echo "Enter matching PodArr passwords of 12 to 256 characters." >&2
+  exit 1
+fi
