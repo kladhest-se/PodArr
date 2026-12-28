@@ -643,7 +643,7 @@ func (a *App) organize(c *Channel, action, token string, choices ...*renameChoic
 	plan := []string{}
 	paths := map[string]bool{}
 	for _, v := range c.Episodes {
-		if v.Status == "Downloading" {
+		if action != "match" && v.Status == "Downloading" {
 			return nil, errors.New("Wait for active downloads")
 		}
 		if v.File != "" {
@@ -702,7 +702,7 @@ func (a *App) organize(c *Channel, action, token string, choices ...*renameChoic
 		}
 	}
 	if action == "match" {
-		a.scan(c)
+		return plan, a.scan(c)
 	} else if action == "rename" {
 		if token != hash {
 			return nil, errors.New("Preview changed. Please review again.")

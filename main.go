@@ -90,10 +90,10 @@ func (v *Episode) queue() {
 func dest(c *Channel, v Episode) string {
 	return filepath.Join(c.Folder, safe(v.Title)+" ["+v.ID+"]."+v.Ext)
 }
-func (a *App) scan(c *Channel) {
+func (a *App) scan(c *Channel) error {
 	root, err := a.channelRoot(c.Base)
 	if err != nil {
-		return
+		return err
 	}
 	defer root.Close()
 	for i := range c.Episodes {
@@ -108,6 +108,9 @@ func (a *App) scan(c *Channel) {
 			continue
 		}
 		info, e := root.Stat(v.File)
+		if e != nil && !os.IsNotExist(e) {
+			return e
+		}
 		if (os.IsNotExist(e) || e == nil && (!info.Mode().IsRegular() || info.Size() == 0)) && v.Status == "Downloaded" {
 			v.Status = "Missing"
 			v.Size = 0
@@ -126,6 +129,7 @@ func (a *App) scan(c *Channel) {
 			v.Received = v.Size
 		}
 	}
+	return nil
 }
 func (a *App) assignFolder(c *Channel) error {
 	custom := c.Folder
@@ -1118,6 +1122,18 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch q.Action {
+	case "scan":
+		next := *c
+		next.Episodes = append([]Episode(nil), c.Episodes...)
+		if err := a.scan(&next); err != nil {
+			fail(err.Error())
+			return
+		}
+		if _, err := a.organize(&next, "match", ""); err != nil {
+			fail(err.Error())
+			return
+		}
+		c.Episodes = next.Episodes
 	case "bulk":
 		if c.Keep != 0 {
 			fail("Choose Keep all downloads first")

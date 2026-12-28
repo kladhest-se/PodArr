@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +229,33 @@ func TestEditPodcastPath(t *testing.T) {
 		if _, err := a.media.Stat(v.File); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestLocalScanAction(t *testing.T) {
+	a, c := reliabilityFixture(t)
+	scan := func() int {
+		r := httptest.NewRequest("POST", "/api", strings.NewReader(`{"Action":"scan","ID":"pod"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		a.api(w, r)
+		return w.Code
+	}
+	path := c.Episodes[0].File
+	if err := a.media.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if scan() != 200 || c.Episodes[0].Status != "Missing" {
+		t.Fatal(c.Episodes)
+	}
+	if err := a.media.WriteFile(path, []byte("restored"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if scan() != 200 || c.Episodes[0].Status != "Downloaded" || c.Episodes[0].Size != 8 {
+		t.Fatal(c.Episodes)
+	}
+	c.Base = filepath.Join(c.Base, "offline")
+	if scan() != 400 || c.Episodes[0].Status != "Downloaded" {
+		t.Fatal("offline")
 	}
 }

@@ -123,14 +123,14 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0060');return
+ updatePanel($('releasePanel'),'podarr','0.1-0061');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
  if(customPage(all))return
  const isLibrary=['Audio','Video','Library'].includes(view)
  const title=view==='Library'?'Library':isLibrary?view+' Podcasts':view==='Downloads'?'Library':view
- let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button><button class="danger" data-do="remove">Remove…</button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
+ let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button><button class="danger" data-do="remove">Remove…</button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
  let content=''
  if(current){
  html+=`<section class="hero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><small>${title} · ${esc(podcastSource(current))} · ${current.Episodes.length} episode${current.Episodes.length===1?'':'s'}</small><h1>${esc(current.Title)}</h1><button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button>${desk.playLink(current,true)}<button data-skip-times="${current.ID}">Intro &amp; outro</button><p>${esc([current.Author,current.Tags].filter(Boolean).join(" · "))}</p><p>${plain(current.Description).length>300?`</p><details class="description"><summary>About this podcast</summary><p>${desk.rich(current.Description)}</p></details><p>`:desk.rich(current.Description)}</p>${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details open class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>${showTools(current)}</section>`
@@ -193,7 +193,13 @@ $('main').onclick=async e=>{
  if(action==='remove'&&!await sidePanel('Remove podcast',c.Title+' and its queued episodes will leave your library. Downloaded files will stay on disk.',['Remove subscription']))return
  b.disabled=true
  try{
+ if(action==='refresh'){
+  await api('scan',{ID})
+  await load()
+  notify('Files scanned · Refreshing metadata')
+ }
  await api(({Download:'download',Retry:'download',Cancel:'cancel'})[action]||action,{ID,Episode})
+ if(action==='scan')notify('Local files scanned')
  if(action==='remove')go(view)
  }catch(err){notify(err.message)}
  await load()
