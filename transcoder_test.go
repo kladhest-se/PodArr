@@ -224,6 +224,18 @@ func TestArrTLS(t *testing.T) {
 		}
 	}
 	if os.Getenv("PROFILE_TEST") != "" {
+		t.Run("remote fallback without local probe", func(t *testing.T) {
+			t.Setenv("PATH", t.TempDir())
+			app := new(App)
+			app.arr.dir = t.TempDir()
+			app.arr.Config = cfg
+			app.arr.add(job.arrItem, "scan")
+			app.arrStep()
+			j := app.arr.Jobs[0]
+			if j.Worker != cfg.Address || j.State != "Eligible" {
+				t.Fatal(j)
+			}
+		})
 		a := new(App)
 		a.arr.dir = t.TempDir()
 		a.arr.Config = cfg
@@ -271,7 +283,13 @@ func TestArrTLS(t *testing.T) {
 					t.Fatal(w.Body.String())
 				}
 			} else {
+				if target == "Show/compatible.mp4" {
+					app.arr.Config.Address = "https://127.0.0.1:1"
+				}
 				app.arrStep()
+				if j.Worker != "" {
+					t.Fatal("unexpected remote scan", j)
+				}
 			}
 			if target == "Show/test.mkv" {
 				if j.Op != "convert" || j.State != "Queued" {
@@ -391,5 +409,31 @@ func TestOpenTranscoderSettings(t *testing.T) {
 	a.api(out, r)
 	if out.Code != 200 || !strings.Contains(out.Body.String(), `"Linked":false`) {
 		t.Fatal(out.Code, out.Body.String())
+	}
+}
+
+func TestLocalVideoAudio(t *testing.T) {
+	for _, tool := range []string{"ffprobe", "ffmpeg"} {
+		if _, e := exec.LookPath(tool); e != nil {
+			t.Skip(e)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "video.mp4")
+	if b, e := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240", "-f", "lavfi", "-i", "sine", "-t", "0.3", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", path).CombinedOutput(); e != nil {
+		t.Fatal(e, string(b))
+	}
+	st, e := os.Stat(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	j := arrJob{arrItem: arrItem{Base: dir, Path: "video.mp4", Size: st.Size(), Modified: st.ModTime().UnixNano()}}
+	m := localInspection(context.Background(), j)
+	if m == nil || m.Audio != "aac" || m.AudioProfile != "LC" || m.Channels != 2 || m.Height != 240 || m.Tracks != 2 {
+		t.Fatal(m)
+	}
+	j.Size++
+	if localInspection(context.Background(), j) != nil {
+		t.Fatal("changed source accepted")
 	}
 }

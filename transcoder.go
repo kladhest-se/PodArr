@@ -793,9 +793,15 @@ func (a *App) dispatch(async bool) bool {
 		return false
 	}
 	var job arrJob
+	scanning := 0
+	for _, j := range q.Jobs {
+		if j.Op == "scan" && j.Profile.Preset != "" && q.active[j.ID] != nil {
+			scanning++
+		}
+	}
 nextJob:
 	for _, j := range q.Jobs {
-		if q.active[j.ID] != nil || time.Now().Before(j.retryAt) {
+		if (j.Op == "scan" && j.Profile.Preset != "" && scanning >= 2) || q.active[j.ID] != nil || time.Now().Before(j.retryAt) {
 			continue
 		}
 		if j.State == "Queued" || j.State == "Waiting" {
@@ -851,33 +857,43 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	var x arrResponse
 	var tmp string
 	var e error
-	// Waiting jobs retry the same server to retain their position in its queue.
-	index := -1
-	if len(pool) == 1 {
-		index = 0
-	} else if job.State == "Waiting" {
-		for i, c := range pool {
-			if c.Address == job.Worker {
-				index = i
-				break
-			}
+	var cfg arrConfig
+	local := job.Op == "scan" && job.Profile.Preset != "" && job.State != "Waiting"
+	if local {
+		job.Worker = ""
+		update(arrResponse{State: "Checking", Detail: "Inspecting locally with ffprobe"})
+		if media := localInspection(ctx, job); media != nil {
+			x = arrResponse{State: "Inspected", Media: media}
 		}
 	}
-	if index < 0 {
-		job.Worker = ""
-		update(arrResponse{State: "Checking", Detail: "Checking worker capacity"})
-		index = routeWorker(pool, poolStatus(ctx, pool, job))
-	}
-	var cfg arrConfig
-	if index < 0 {
-		x = arrResponse{State: "Waiting", Detail: "No reachable worker for this media root"}
-	} else if ctx.Err() == nil {
-		cfg = pool[index]
-		job.Worker = cfg.Address
-		update(arrResponse{State: "Checking", Detail: "Submitting to BrokkrMedia"})
-		x, tmp, e = cfg.call(ctx, job, update)
-		if x.State == "Waiting" && x.Detail == "Queue full" {
+	if x.Media == nil && ctx.Err() == nil {
+		// Waiting jobs retry the same server to retain their position in its queue.
+		index := -1
+		if len(pool) == 1 {
+			index = 0
+		} else if job.State == "Waiting" {
+			for i, c := range pool {
+				if c.Address == job.Worker {
+					index = i
+					break
+				}
+			}
+		}
+		if index < 0 {
 			job.Worker = ""
+			update(arrResponse{State: "Checking", Detail: "Checking worker capacity"})
+			index = routeWorker(pool, poolStatus(ctx, pool, job))
+		}
+		if index < 0 {
+			x = arrResponse{State: "Waiting", Detail: "No reachable worker for this media root"}
+		} else if ctx.Err() == nil {
+			cfg = pool[index]
+			job.Worker = cfg.Address
+			update(arrResponse{State: "Checking", Detail: "Submitting to BrokkrMedia"})
+			x, tmp, e = cfg.call(ctx, job, update)
+			if x.State == "Waiting" && x.Detail == "Queue full" {
+				job.Worker = ""
+			}
 		}
 	}
 	if tmp != "" {
@@ -892,6 +908,11 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	var decision *outputSpec
 	if e == nil && x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
 		decision, x.Detail = job.Profile.decide(*x.Media, job.libraryPath())
+		if job.Worker == "" {
+			x.Detail = "Local scan · " + x.Detail
+		} else {
+			x.Detail = "Remote scan · " + x.Detail
+		}
 		x.State = "Eligible"
 		if decision == nil {
 			x.State = "Skipped"

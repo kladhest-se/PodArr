@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -f "$tmp/podarr"; rmdir "$tmp"' EXIT
 for script in synology/scripts/*; do sh -n "$script"; done
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$tmp/podarr" .
-name=PodArr-0.1-0062-broadwellnk.spk
+name=PodArr-0.1-0063-broadwellnk.spk
 python3 synology/build.py "$tmp" "dist/$name"
 cp "$tmp/podarr" dist/podarr-linux-amd64
 cd dist

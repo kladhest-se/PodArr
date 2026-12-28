@@ -1138,7 +1138,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     const jobs=(x.Jobs||[]).filter(j=>stages[j.State]&&(!['Failed','Cancelled'].includes(j.State)||j.Target))
     panel.hidden=!jobs.length
     if(empty)empty.hidden=!!jobs.length
-    note.textContent=jobs.length?(x.Paused?'Conversions paused · ':'')+jobs.length+' remote '+(jobs.length===1?'job':'jobs'):''
+    note.textContent=jobs.length?(x.Paused?'Conversions paused · ':'')+jobs.length+' video '+(jobs.length===1?'job':'jobs'):''
     const names=new Map((x.Servers||[]).map(s=>[s.Address,s.Name]))
     const key=JSON.stringify([jobs,x.Paused,[...names]])
     if(last!==key){
@@ -1147,7 +1147,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
      for(const j of jobs){
       const row=el('div','',content),main=el('div','',row)
       el('strong',j.Title,main)
-      const phase=j.Op==='scan'?'Scan':'Transcode'
+      const phase=j.Op==='scan'?(j.Worker?'Remote scan':'Local scan'):'Transcode'
       const state=j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
@@ -1195,7 +1195,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  <p>Used for scans and new conversions on all workers. Requires BrokkrMedia API v2.</p>
  <div data-automatic hidden><h3>Automatic conversion</h3>
  <label><input type="checkbox"> Convert new video downloads automatically</label>
- <p>New downloads follow your conversion profile. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
+ <p>New downloads are checked locally with ffprobe against your conversion profile. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
  const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
  const add=rows.querySelector('.arrAdd')
  const presets={}
@@ -1349,7 +1349,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   d.className='arrConversions'
   d.innerHTML=`<div class="spread"><h2>Conversion queue</h2><button aria-label="Close">×</button></div><p role="status"></p>
   <section hidden><div class="actions"><button data-op="scan">Scan library</button><button data-op="convert" data-id="all">Convert eligible</button><button data-op="pause">Pause queue</button></div>
-  <p class="muted">Scanning only checks compatibility. Pausing stops the current job and restarts it from the beginning on resume.</p>
+  <p class="muted">Videos are checked locally with ffprobe. BrokkrMedia handles fallback scans if needed. Pausing stops the current job and restarts it from the beginning on resume.</p>
   <input type="search" placeholder="Filter by title or status" aria-label="Filter conversions"><div class="arrJobs"></div></section>`
   document.body.append(d)
   const filter=d.querySelector('input'),note=d.querySelector('[role=status]'),list=d.querySelector('.arrJobs')
