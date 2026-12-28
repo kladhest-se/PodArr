@@ -28,6 +28,13 @@ func TestDSMInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("wizard_pass", "podarr-test-only")
+	if err := install(d); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := loadAccount(d); err != nil || !c.DisableLogin {
+		t.Fatal("upgrade changed sign-in")
+	}
+	t.Setenv("SYNOPKG_PKG_STATUS", "INSTALL")
 	if install(d) == nil {
 		t.Fatal("mismatch accepted")
 	}
@@ -35,8 +42,8 @@ func TestDSMInstall(t *testing.T) {
 	if err := install(d); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("wizard_pass", "")
-	t.Setenv("wizard_confirm", "")
+	t.Setenv("SYNOPKG_PKG_STATUS", "UPGRADE")
+	t.Setenv("wizard_user", "replacement")
 	if err := install(d); err != nil {
 		t.Fatal(err)
 	}

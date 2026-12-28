@@ -75,6 +75,11 @@ func install(dir string) error {
 	if dir == "" {
 		return errors.New("missing package directory")
 	}
+	// An upgrade must never replace access settings with wizard values.
+	if strings.EqualFold(os.Getenv("SYNOPKG_PKG_STATUS"), "UPGRADE") {
+		_, err := loadAccount(dir)
+		return err
+	}
 	user, pw := os.Getenv("wizard_user"), os.Getenv("wizard_pass")
 	if pw == "" && os.Getenv("wizard_confirm") == "" {
 		path := filepath.Join(dir, "account.json")
