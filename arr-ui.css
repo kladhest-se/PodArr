@@ -507,3 +507,7 @@ dialog.settingsEditor[open] .arrChoices button:enabled::after{content:'›';font
 .updateLog progress{width:100%;accent-color:var(--arr-accent)}
 .updateLog ol{list-style:none;padding:0;line-height:1.55;font-variant-numeric:tabular-nums}
 .updateLog li{padding:12px 0;border-bottom:1px solid var(--arr-line);white-space:pre-wrap}
+
+.arrSharePath{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.arrSharePath label{grid-column:1/-1}
+.arrSharePath input{min-width:0}

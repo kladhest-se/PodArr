@@ -1161,7 +1161,8 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <label>Client API key<input type="password" autocomplete="new-password" placeholder="Paste the key from BrokkrMedia"></label>
   <p>In BrokkrMedia, open Clients and choose Add client. Copy the API key and save the client. Existing manual pairing codes also work.</p>
   <h3>Storage</h3>
-  <label>Shared data directory on this device (optional)<input type="text" placeholder="/volume1/media_brokkrmedia"></label>
+  <div class="arrSharePath"><label for="arrShareRoot">Shared data directory on this device (optional)</label>
+  <input id="arrShareRoot" type="text" placeholder="/volume1/media_brokkrmedia"><button type="button" data-share-browse>Browse</button></div>
   <p>Enter the local share root. Test and save finds the server name and worker UUID automatically. Leave blank for HTTPS delivery.</p>
   <p data-layout></p>
   <h3>Scheduling</h3>
@@ -1183,6 +1184,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   finished.value=c.SharedRoot||(legacy?previous:previous.slice(0,-suffix.length).replace(/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,''))
   const detail=d.querySelector('[data-layout]')
   detail.textContent=legacy?'Existing custom output folder. Enter a share root to switch.':c.WorkerID?c.Name+' · '+c.WorkerID:''
+  d.querySelector('[data-share-browse]').onclick=()=>browseFolders('Shared data','',finished)
   pair.oninput=addr.oninput=finished.oninput=()=>{detail.textContent=''}
   d.querySelector('button').onclick=()=>d.close()
   d.onclose=()=>{pair.value='';d.remove()}

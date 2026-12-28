@@ -228,18 +228,25 @@ function settingsPage(){
  }
  queuePreview()
 }
-async function browseFolders(key,path){
+async function browseFolders(key,path,field){
  const dialog=$('folders')
  try{
  const r=await fetch('/folders?path='+encodeURIComponent(path))
  if(!r.ok)throw Error(await r.text())
  const data=await r.json()
  dialog.innerHTML='<h2>Select '+key.split('.')[0].toLowerCase()+' folder</h2><p class="muted">'+esc(path||'Available media folders')+'</p><div id="folderList"></div><div class="actions"><button id="dismiss">Cancel</button><button id="use" class="primary" '+(path?'':'disabled')+'>Use this folder</button></div>'
- const add=(name,dir)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>browseFolders(key,dir);$('folderList').append(b)}
+ const add=(name,dir)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>browseFolders(key,dir,field);$('folderList').append(b)}
  if(path)add('‹ Parent folder',data.Parent)
  for(const dir of data.Folders)add(path?'▸ '+dir.split('/').pop():dir,dir)
  $('dismiss').onclick=()=>dialog.close()
- $('use').onclick=()=>{setValue(key,path);$('pref-'+key).value=path;dialog.close()}
+ if(!data.Folders.length)$('folderList').append(path?'No visible subfolders.':'No accessible locations. Check shared folder permissions.')
+ $('use').onclick=()=>{
+  if(field){
+   field.value=path
+   field.dispatchEvent(new Event('input',{bubbles:true}))
+  }else{setValue(key,path);$('pref-'+key).value=path}
+  dialog.close()
+ }
  if(!dialog.open)dialog.showModal()
  }catch(e){notify(e.message);if(dialog.open)dialog.close()}
 }
