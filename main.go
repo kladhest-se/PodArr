@@ -1307,6 +1307,8 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/javascript")
 		}
 		w.Write(data)
+	case "/api/youtubeSession":
+		manageYTSession(w, r, a.data, a.access.enabled() && !a.access.open.Load())
 	case "/api":
 		a.api(w, r)
 	case "/folders":

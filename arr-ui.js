@@ -1827,18 +1827,44 @@ async function applyPlayback(requests,pod){
 arrUI.youtubeAccess=function(host,pod){
  const panel=document.createElement('section')
  panel.className='youtubeAccess'
- panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Optional NAS session file · YouTube only, Netscape format, readable by the package account only (0600). Remove it to use public access. Never share this file.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public test clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
+ panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Use a YouTube-only Netscape file (up to 1 MiB). Treat it like a password. The app stores it privately on the NAS. Only upload to a trusted server.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public test clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
  host.querySelector('h2').insertAdjacentElement('afterend',panel)
  const button=panel.querySelector('button'),status=panel.querySelector('[role=status]')
+ panel.insertAdjacentHTML('beforeend','<input hidden type="file" accept=".txt,text/plain"><button type="button" data-import>Import cookie file</button> <button type="button" data-remove hidden>Remove session</button>')
+ const picker=panel.querySelector('input'),add=panel.querySelector('[data-import]'),remove=panel.querySelector('[data-remove]')
+ function busy(value){button.disabled=add.disabled=remove.disabled=value}
+ add.onclick=()=>picker.click()
+ picker.onchange=()=>{const file=picker.files[0];picker.value='';if(file)change(file)}
+ remove.onclick=()=>change(null)
+ async function change(file){
+  if(!window.isSecureContext){status.textContent='Open this dashboard over HTTPS to manage sessions.';return}
+  if(file && file.size>1048576){status.textContent='File exceeds 1 MiB.';return}
+  if(!remove.hidden && !window.confirm(file?'Replace the saved YouTube session?':'Remove this session and return to public access?'))return
+  busy(true)
+  try{
+   if(file){
+    const rows=(await file.text()).split(/\r?\n/).filter(line=>line && (!line.startsWith('#') || line.startsWith('#HttpOnly_')))
+    if(!rows.length || rows.some(line=>line.split('\t').length!==7 || !/^(?:#HttpOnly_)?\.?(?:[a-z0-9-]+\.)*youtube\.com\t/.test(line) || /[\0\r\uFFFD]/.test(line))){
+     status.textContent='Nothing uploaded. Choose a YouTube-only Netscape text file.';return
+    }
+    file=new Blob([rows.join('\n')],{type:'text/plain'})
+   }
+   const res=await fetch('api/youtubeSession',{method:file?'POST':'DELETE',body:file,headers:{'X-Arr-Session':'1'},redirect:'error',mode:'same-origin'})
+   if(res.status!==204){status.textContent=res.status===403?'Enable dashboard sign-in and sign in first.':res.status===400?'Choose a valid, unexpired YouTube-only Netscape file.':'Session update failed.';return}
+   await check(false)
+  }catch{status.textContent='Cannot confirm the change. Reopen YouTube settings to check.'}
+  finally{busy(false)}
+ }
  async function check(test){
-  button.disabled=true
+  busy(true)
   status.textContent=test?'Checking video access…':'Checking session file…'
   try{
    const x=await api(test?'youtubeTest':'youtubeStatus',{})
    status.textContent=[x.State,x.Until?'YouTube paused until '+new Date(x.Until).toLocaleTimeString():null,x.Message].filter(Boolean).join(' · ')
+   remove.hidden=!x.Configured
    panel.querySelector('code').textContent=x.Path
   }catch{status.textContent='Cannot check YouTube access.'}
-  finally{button.disabled=false}
+  finally{busy(false)}
  }
  button.onclick=()=>check(true)
  check(false)

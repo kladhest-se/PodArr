@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,9 @@ func ytSession(dir string) ([]byte, error) {
 	if e != nil {
 		return nil, ytInvalid
 	}
+	return parseYTSession(raw)
+}
+func parseYTSession(raw []byte) ([]byte, error) {
 	var out strings.Builder
 	out.WriteString("# Netscape HTTP Cookie File\n")
 	count := 0
@@ -104,7 +108,7 @@ func ytSession(dir string) ([]byte, error) {
 			continue
 		}
 		parts := strings.Split(line, "\t")
-		if len(parts) != 7 {
+		if len(parts) != 7 || strings.ContainsAny(line, "\x00\r") || parts[5] == "" || !strings.HasPrefix(parts[2], "/") || (parts[1] != "TRUE" && parts[1] != "FALSE") || (parts[3] != "TRUE" && parts[3] != "FALSE") {
 			return nil, ytInvalid
 		}
 		host := strings.TrimPrefix(strings.TrimPrefix(parts[0], "#HttpOnly_"), ".")
@@ -159,7 +163,8 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	} else if len(data) > 0 {
 		state = "Session file ready · sign-in unverified"
 	}
-	result := map[string]any{"Path": ytFile(dir), "State": state}
+	_, statErr := os.Lstat(ytFile(dir))
+	result := map[string]any{"Configured": statErr == nil, "Path": ytFile(dir), "State": state}
 	y.Lock()
 	defer y.Unlock()
 	if time.Now().Before(y.Until) {
@@ -204,4 +209,44 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	delete(result, "Until")
 	result["Message"] = "Video access succeeded. Queued downloads can resume. This does not verify account identity."
 	return result
+}
+
+func manageYTSession(w http.ResponseWriter, r *http.Request, dir string, protected bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !protected || dir == "" || r.Header.Get("X-Arr-Session") != "1" {
+		http.Error(w, "Sign-in required", 403)
+		return
+	}
+	switch r.Method {
+	case "DELETE":
+		if err := os.Remove(ytFile(dir)); err != nil && !os.IsNotExist(err) {
+			http.Error(w, "Cannot remove file", 500)
+			return
+		}
+	case "POST":
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		data, invalid := parseYTSession(raw)
+		if err != nil || invalid != nil || len(data) > 1<<20 {
+			http.Error(w, "Invalid YouTube file", 400)
+			return
+		}
+		f, err := os.CreateTemp(dir, ".youtube-*")
+		if err != nil {
+			http.Error(w, "Cannot create file", 500)
+			return
+		}
+		defer os.Remove(f.Name())
+		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		if closeErr := f.Close(); err != nil || closeErr != nil || os.Rename(f.Name(), ytFile(dir)) != nil {
+			http.Error(w, "Cannot save file", 500)
+			return
+		}
+	default:
+		http.Error(w, "Invalid method", 405)
+		return
+	}
+	w.WriteHeader(204)
 }

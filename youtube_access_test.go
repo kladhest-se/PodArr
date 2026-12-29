@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,5 +71,32 @@ func TestYouTubeSession(t *testing.T) {
 	restored.status(context.Background(), dir, true)
 	if restored.paused() {
 		t.Fatal("successful test did not resume")
+	}
+}
+
+func TestYTUpload(t *testing.T) {
+	dir := t.TempDir()
+	send := func(method, body, header string, auth bool, want int) {
+		req := httptest.NewRequest(method, "/api/youtubeSession", strings.NewReader(body))
+		req.Header.Set("X-Arr-Session", header)
+		w := httptest.NewRecorder()
+		manageYTSession(w, req, dir, auth)
+		if w.Code != want || strings.Contains(w.Body.String(), "fake-value") {
+			t.Fatal(w.Code, want)
+		}
+	}
+	valid := ".youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfake-value\n"
+	send("POST", valid, "", true, 403)
+	send("POST", valid, "1", false, 403)
+	send("POST", valid, "1", true, 204)
+	for _, bad := range []string{"", valid + "bad", valid + strings.Replace(valid, "youtube.com", "example.org", 1), strings.Repeat("x", 1048577)} {
+		send("POST", bad, "1", true, 400)
+	}
+	if data, err := ytSession(dir); err != nil || !strings.Contains(string(data), valid) {
+		t.Fatal("session lost")
+	}
+	send("DELETE", "", "1", true, 204)
+	if _, err := os.Stat(ytFile(dir)); !os.IsNotExist(err) {
+		t.Fatal("session remains")
 	}
 }
