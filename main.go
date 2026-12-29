@@ -1285,7 +1285,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Arr-Version", "0.1-0076")
+	w.Header().Set("X-Arr-Version", "0.1-0077")
 	switch r.URL.Path {
 	case "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

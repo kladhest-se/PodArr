@@ -1143,7 +1143,8 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
    problem=['Cancelled','Failed'].includes(s)
    done=['Complete','Skipped','Eligible'].includes(s)
    label=local?'Waiting for a worker':s==='Checking'&&!scan?'Submitting to worker':s==='Encoding'?'Transcoding':s
-   if(verify!==null)label='Verifying video and audio'
+   if(verify!==null)label=['Verifying video and audio',j.VerifyStats?.Verifier].filter(Boolean).join(' · ')
+   else if(s==='Encoding'&&j.Stats?.Encoder)label+=' · '+(/vaapi|nvenc|qsv/.test(j.Stats.Encoder)?'GPU':j.Stats.Encoder==='copy'?'Stream copy':'CPU')
    if(!done&&!problem&&x.Paused)label='Queue paused · '+label
    if(j.Position&&s==='Waiting')label+=' #'+j.Position
    if(j.Target){step('Download');step('Stage outside the library folder')}
@@ -1172,7 +1173,7 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
    const size=n=>(n/1048576).toFixed(1)+' MiB'
    const out=j.ResultSize||j.Stats?.Bytes
    if(j.Size&&out)details.push(['Source → output',size(j.Size)+' → '+size(out)])
-   if(j.Stats?.Encoder)details.push(['Encoder',j.Stats.Encoder+(j.Stats.Fallback?' · CPU fallback':/vaapi|nvenc|qsv/.test(j.Stats.Encoder)?' · GPU':j.Stats.Encoder==='copy'?'':' · CPU')])
+   if(j.Stats?.Encoder)details.push([verificationPercent(j)!==null?'Previous encoder':'Encoder',j.Stats.Encoder+(j.Stats.Fallback?' · CPU fallback':/vaapi|nvenc|qsv/.test(j.Stats.Encoder)?' · GPU':j.Stats.Encoder==='copy'?'':' · CPU')])
    if(j.FallbackReason)details.push(['Retry',j.FallbackReason])
    if(j.State==='Encoding'&&stats?.Speed>0){
     const eta=(stats.Duration-stats.Position)/stats.Speed
@@ -1278,7 +1279,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       const state=verify!==null?'Verifying':j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
-      const info=verify!==null?['Video and audio',server]:[phase,server,j.Detail]
+      const info=verify!==null?['Video and audio',j.VerifyStats?.Verifier,server]:[phase,server,j.Detail]
       if(j.Target)info.push('Destination: '+(j.Op==='convert'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target))
       el('small',info.filter(Boolean).join(' · '),main)
       if(['Encoding','Receiving'].includes(j.State)){
@@ -2008,7 +2009,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0076'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0077'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'

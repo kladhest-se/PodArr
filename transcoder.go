@@ -30,6 +30,7 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrProgress struct {
+	Verifier                       string
 	Encoder                        string
 	Fallback, HardwareDecode       bool
 	Duration, Position, FPS, Speed float64
@@ -196,7 +197,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 
 	req.Header.Set("X-Transcode-Client", c.clientID())
-	req.Header.Set("X-Arr-Version", "0.1-0076")
+	req.Header.Set("X-Arr-Version", "0.1-0077")
 	if len(j.Title) > 0 && len(j.Title) <= 1024 {
 		req.Header.Set("X-Arr-Title", base64.RawURLEncoding.EncodeToString([]byte(j.Title)))
 	}
