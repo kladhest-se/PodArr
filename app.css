@@ -1112,10 +1112,15 @@ body:not(.light) main>.bar{background:#192430;border-color:#2b3848}
 @media(prefers-reduced-motion:no-preference){.discoverProgress.fetching::before{animation:discoverSpin .85s linear infinite}}
 @keyframes discoverSpin{to{transform:rotate(360deg)}}
 
-dialog.podcastProfile[open]{width:min(620px,100vw);padding:clamp(18px,3vw,40px)}
+dialog.podcastProfile[open]{width:min(500px,100vw);padding:0;gap:0;--inset:clamp(18px,3vw,26px)}
+.podcastProfile .profileHeading{display:flex;align-items:center;justify-content:space-between;padding:18px var(--inset);border-bottom:1px solid var(--ui-line)}
+.podcastProfile .profileHeading h2{margin:0;font-size:21px}
+.podcastProfile form section{padding:24px var(--inset);display:flex;flex-direction:column;gap:18px}
+.podcastProfile form label{flex:none}
+.podcastProfile form [role=alert]:empty{display:none}
 .podcastProfile form{display:flex;flex-direction:column;flex:1;min-height:0}
-.podcastProfile form label:not([hidden]){display:grid;gap:8px;margin:20px 0}
+.podcastProfile form label:not([hidden]){display:grid;gap:6px;margin:0}
 .podcastProfile form label[hidden]{display:none}
-.podcastProfile form :is(input,select){width:100%;min-width:0}
-.podcastProfile form footer{justify-content:flex-end}
+.podcastProfile form :is(input,select){width:100%;min-width:0;height:42px;padding:8px 12px;margin:0;border-radius:7px;font:inherit}
+.podcastProfile form footer{justify-content:flex-end;margin:0;padding:16px var(--inset);border-top:1px solid var(--ui-line)}
 .podcastProfile [role=alert]{color:var(--danger,#ffa7a7)}

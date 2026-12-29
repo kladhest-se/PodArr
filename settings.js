@@ -435,7 +435,7 @@ function editPodcastProfile(index){
  const d=document.createElement('dialog')
  d.className='arrDrawer podcastProfile'
  d.setAttribute('aria-label','Quality profile')
- d.innerHTML=`<header class="spread"><h2>Quality profile</h2><button type="button" aria-label="Close">×</button></header>
+ d.innerHTML=`<div class="profileHeading"><h2>Quality profile</h2><button type="button" aria-label="Close">×</button></div>
  <form><section>
  <label>Name<input name="Name" maxlength="80" required></label>
  <label>Output<select name="Kind"><option value="Video">Video podcast</option><option value="Audio">Audio podcast</option></select></label>

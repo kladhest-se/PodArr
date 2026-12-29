@@ -570,7 +570,10 @@ dialog.arrProfile fieldset .spread{margin-top:18px;flex-wrap:wrap;gap:6px}
 .routeFork:has(.routeBranch:nth-child(2)):after{content:'';position:absolute;left:50%;top:-32px;height:17px;border-left:1px solid var(--arr-muted)}
 }
 
-.youtubeAccess{padding:14px;border:1px solid var(--arr-line);border-radius:12px;margin:12px 0}.youtubeAccess code{overflow-wrap:anywhere;white-space:normal}.youtubeAccess p{font-size:14px;color:var(--arr-muted)}
+.youtubeAccess{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;border:1px solid var(--arr-line);border-radius:12px;margin:12px 0}
+.youtubeAccess>div{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
+.youtubeAccess [role=status]{font-size:14px;color:var(--arr-muted);margin-top:3px}
+.youtubeAccess input[hidden]{display:none}
 
 dialog.arrTrace{background:var(--surface,#192432);color:inherit;width:min(92vw,540px);max-height:88dvh;overflow:auto;padding:22px;border:1px solid #435365;border-radius:16px;overflow-wrap:anywhere}
 .arrTrace::backdrop{background:#020a14aa}

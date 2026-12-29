@@ -2013,20 +2013,25 @@ async function applyPlayback(requests,pod){
 arrUI.youtubeAccess=function(host,pod){
  const panel=document.createElement('section')
  panel.className='youtubeAccess'
- panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Use a YouTube-only Netscape file (up to 1 MiB). Treat it like a password. The app stores it privately on the NAS. Only upload to a trusted server.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public clip. If unavailable, tries another clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
- host.querySelector('.spread').insertAdjacentElement('afterend',panel)
- const button=panel.querySelector('button'),status=panel.querySelector('[role=status]')
- panel.insertAdjacentHTML('beforeend','<input hidden type="file" accept=".txt,text/plain"><button type="button" data-import>Import cookie file</button> <button type="button" data-remove-session hidden>Remove session</button>')
- const picker=panel.querySelector('input'),add=panel.querySelector('[data-import]'),remove=panel.querySelector('[data-remove-session]')
- function busy(value){button.disabled=add.disabled=remove.disabled=value}
- add.onclick=()=>picker.click()
+ panel.innerHTML='<div><strong>YouTube access</strong><div role="status">Checking…</div></div><input hidden type="file" accept=".txt,text/plain"><button type="button" disabled>Upload cookies</button>'
+ host.querySelector(pod?'.spread':'h2').insertAdjacentElement('afterend',panel)
+ const button=panel.querySelector('button'),status=panel.querySelector('[role=status]'),picker=panel.querySelector('input')
+ let configured=false
+ function show(saved,message){
+  configured=saved
+  button.textContent=saved?'Log out':'Upload cookies'
+  status.textContent=message
+ }
+ button.onclick=()=>{
+  if(!configured)return picker.click()
+  if(window.confirm('Remove YouTube cookies from '+(pod?'PodArr':'PlayArr')+'?'))change(null)
+ }
  picker.onchange=()=>{const file=picker.files[0];picker.value='';if(file)change(file)}
- remove.onclick=()=>change(null)
  async function change(file){
   if(!window.isSecureContext){status.textContent='Open this dashboard over HTTPS to manage sessions.';return}
   if(file && file.size>1048576){status.textContent='File exceeds 1 MiB.';return}
-  if(!remove.hidden && !window.confirm(file?'Replace the saved YouTube session?':'Remove this session and return to public access?'))return
-  busy(true)
+  button.disabled=true
+  status.textContent=file?'Uploading…':'Logging out…'
   try{
    if(file){
     const rows=(await file.text()).split(/\r?\n/).filter(line=>line && (!line.startsWith('#') || line.startsWith('#HttpOnly_')))
@@ -2037,23 +2042,20 @@ arrUI.youtubeAccess=function(host,pod){
    }
    const res=await fetch('api/youtubeSession',{method:file?'POST':'DELETE',body:file,headers:{'X-Arr-Session':'1'},redirect:'error',mode:'same-origin'})
    if(res.status!==204){status.textContent=res.status===401?'Sign in again to continue.':res.status===403?'Request denied. Reload the dashboard and try again.':res.status===400?'Choose a valid, unexpired YouTube-only Netscape file.':'Session update failed.';return}
-   await check(false)
-  }catch{status.textContent='Cannot confirm the change. Reopen YouTube settings to check.'}
-  finally{busy(false)}
+   if(!file){show(false,'Public access');return}
+   show(true,'Checking access…')
+   try{
+    const x=await api('youtubeTest',{})
+    show(x.Configured,x.Accessible&&x.ValidFile?'Video access confirmed':x.Message||'Check your cookie file.')
+   }catch{status.textContent='Cookies saved. Access check failed.'}
+  }catch{status.textContent='Update failed. Reopen YouTube settings.'}
+  finally{button.disabled=false}
  }
- async function check(test){
-  busy(true)
-  status.textContent=test?'Checking video access…':'Checking session file…'
-  try{
-   const x=await api(test?'youtubeTest':'youtubeStatus',{})
-   status.textContent=[x.State,x.Until?'YouTube paused until '+new Date(x.Until).toLocaleTimeString():null,x.Tested?'Tested '+x.Tested:null,x.Message].filter(Boolean).join(' · ')
-   remove.hidden=!x.Configured
-   panel.querySelector('code').textContent=x.Path
-  }catch{status.textContent='Cannot check YouTube access.'}
-  finally{busy(false)}
- }
- button.onclick=()=>check(true)
- check(false)
+ api('youtubeStatus',{}).then(x=>{
+  show(x.Configured,!x.Configured?'Public access':!x.ValidFile?'Cookie file invalid or expired':x.Until?'Downloads paused':'Cookies saved')
+  button.disabled=false
+ }).catch(()=>{status.textContent='Could not load session.'})
+
 }
 
 // Offer a reload after an upgrade without discarding unfinished edits.
@@ -2062,7 +2064,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0081'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0082'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'

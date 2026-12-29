@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0081-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0082-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0081-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0082-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -73,21 +73,21 @@ In Settings → Remote Transcoding, enter the HTTPS address and client API key. 
 
 ## Optional YouTube access on Synology
 
-Try public access first. In **Settings → Services → YouTube**, select **Test access & resume**. A successful test releases paused downloads. Use **Retry** for an earlier failed download. The test checks video access and cannot confirm account identity.
+Try public access first. Uploading cookies automatically checks video access. A successful test releases paused downloads. Use **Retry** for an earlier failed download. The test checks video access and cannot confirm account identity.
 
 If you need to use your own session, treat the file like a password. [yt-dlp warns about account restrictions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies). Only use a trusted NAS and secure the dashboard before enabling this.
 
 1. **Safari on Mac** — [Safari’s built-in export](https://support.apple.com/guide/safari/export-browsing-data-ibrwebf10132/mac) omits cookies. [yt-dlp on macOS](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/cookies.py) can use Safari locally, including a custom database path. The NAS cannot read your Mac’s session directly. Never upload a Safari database or a [full browser export](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp). Safari can upload an existing Netscape cookie file. If you already have one for YouTube only, skip to step 3.
 2. **Firefox** — Use a separate profile just for YouTube. If you trust a [site-specific exporter](https://addons.mozilla.org/en-US/firefox/addon/export-cookies-txt/), review its permissions first. On YouTube choose **current domain** only and save as `youtube.cookies.txt` in [Netscape format](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp). PodArr rejects files containing domains outside `youtube.com` and its subdomains. Never transfer an all-sites export.
-3. **Import** — Open **Settings → Services → YouTube** over HTTPS in Safari or Firefox. Select **Import cookie file** and choose the file (1 MiB maximum). Confirm if replacing an existing session. An invalid upload leaves the saved file untouched. Skip to step 4. With sign-in disabled, anyone who can reach the dashboard can replace or remove this session.
+3. **Import** — Open **Settings → Services → YouTube** over HTTPS in Safari or Firefox. Select **Upload cookies** and choose the file (1 MiB maximum). Log out first to replace saved cookies. An invalid upload leaves the saved file untouched. Skip to step 4. With sign-in disabled, anyone who can reach the dashboard can replace or remove this session.
 
-   **Manual alternative** — Use SFTP to upload the file to your private NAS home folder. For the standard DSM package, run the following in an SSH session on the NAS as an administrator. Check the destination against the path shown in YouTube settings first.
+   **Manual alternative** — Use SFTP to upload the file to your private NAS home folder. For the standard DSM package, run the following in an SSH session on the NAS as an administrator. Check the package data directory first.
 
 ```sh
 sudo install -m 600 -o sc-podarr -g sc-podarr "$HOME/youtube.cookies.txt" /var/packages/PodArr/var/youtube.cookies.txt
 ```
 
-4. **Verify** — Reopen the YouTube settings and select **Test access & resume**. The app reads the file on each new YouTube download. Once installed, delete the temporary copies from the Mac and NAS home folder. To return to public access, select **Remove session** in YouTube settings. If the session expires, repeat the steps.
+4. **Verify** — Check the upload result or try a download after manual installation. The app reads the file on each new YouTube download. Once installed, delete the temporary copies from the Mac and NAS home folder. To return to public access, select **Log out** in YouTube settings. If the session expires, repeat the steps.
 
 ## YouTube pacing
 

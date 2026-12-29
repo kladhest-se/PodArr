@@ -230,6 +230,7 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	if time.Now().Before(y.Until) {
 		result["Until"] = y.Until.UnixMilli()
 	}
+	result["ValidFile"] = len(data) > 0 && err == nil
 	if !test || err != nil {
 		return result
 	}
@@ -270,6 +271,7 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	y.Until = time.Time{}
 	os.Remove(filepath.Join(dir, "youtube-pause.json"))
 	delete(result, "Until")
+	result["Accessible"] = true
 	result["Message"] = "Video access succeeded. Queued downloads can resume. This does not verify account identity."
 	return result
 }
