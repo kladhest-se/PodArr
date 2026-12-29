@@ -1148,7 +1148,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       const row=el('div','',content),main=el('div','',row)
       el('strong',j.Title,main)
       const phase=j.Op==='scan'?(j.Worker?'Remote scan':'Local scan'):'Transcode'
-      const state=j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
+      const state=j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
       const info=[phase,server,j.JobID?'Job '+j.JobID:'',j.Detail]
@@ -1222,9 +1222,9 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  add.onclick=()=>editor({},serverCount)
  let rules={},automatic=false,linked=false
 
- const whenText={manual:'Manual only',available:'When a server is reachable',queue:'Always queue new videos'}
+ const whenText={manual:'Manual only',queue:'Queue locally until a server responds'}
  const codecText={'':'All video codecs',modern:'AV1 or VP9',av1:'AV1',vp9:'VP9',h264:'H.264',hevc:'HEVC'}
- const mode=()=>!automatic?'manual':rules.AvailableOnly?'available':'queue'
+ const mode=()=>!automatic?'manual':'queue'
  const field=k=>host.querySelector('[data-'+k+']')
  const list=field('cards'),preview=field('preview'),sample=field('sample')
  let entries=[],workers=[]
@@ -1264,7 +1264,6 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   const i=matches[0],r=entries[i],p=r&&(presets[r.Preset]||profile)
   const target=preview.value==='/'?'Original library folder':preview.value
   const original=manual||disabled||i===undefined||action==='Keep'
-  const skip=offline&&rules.AvailableOnly
   function node(parent,title,detail,active=true){
    const el=document.createElement('div')
    el.className='routeNode'+(active?' chosen':'')
@@ -1281,7 +1280,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   }
   const input=stage()
   node(input,'Download',(codecText[field('codec').value]||'Other')+' · '+field('height').value+'p · '+sample.selectedOptions[0].text)
-  node(input,manual||disabled?'Destination':'Stage hidden file',target)
+  node(input,manual||disabled?'Destination':'Stage download',manual||disabled?target:'Media root / .podarr-transcoding')
   if(deps.Download?.length)node(input,'Download event','Request refresh · '+deps.Download.join(' + '))
   if(!manual&&!disabled){
    const check=stage()
@@ -1297,25 +1296,23 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    fork.append(row)
    return (a,b)=>node(row,a,b,active)
   }
-  if(original||rules.AvailableOnly){
-  const direct=branch(original||skip)
-  direct('Keep original',!original&&skip?'Server unreachable':!original?'If no server responds':r&&!manual&&!disabled?'No conversion required':'Direct import')
-  direct('Original format','Preserve video and audio')
+  if(original){
+   const direct=branch(true)
+   direct('Keep original',r&&!manual&&!disabled?'No conversion required':'Direct import')
+  }else{
+   const local=branch(offline)
+   local('Local queue',offline?'Worker offline · retry every 12 seconds':'If no worker responds')
+   local('Keep staged file','Wait before importing')
+   const remote=branch(!offline)
+   remote('Remote worker',workers.join(' / '))
+   remote(action==='AAC'?'Convert audio':action==='Remux'?'Remux':'Encode video','MP4 · '+codecText[p.Video]+' · AAC')
+   remote('Check result','File metadata and transfer integrity')
   }
-  if(!original){
-   const remote=branch(!skip)
-   remote('Remote worker',offline?'Unavailable':workers.join(' / '))
-   if(offline&&!skip)remote('Await retry','Staged file retained')
-   else{
-    remote(action==='AAC'?'Convert audio':action==='Remux'?'Remux':'Encode video','MP4 · '+codecText[p.Video]+' · AAC')
-    remote('Check result','File metadata and transfer integrity')
-   }
-  }
-  if(original||!offline||skip){
+  if(original||!offline){
    const finish=stage()
-   if(fork.childElementCount>1)finish.classList.add(skip?'leftPath':'rightPath')
+   if(!original)finish.classList.add('rightPath')
    node(finish,'Import file',target)
-   node(finish,'Save library record',original||skip?'Original file':'Converted MP4')
+   node(finish,'Save library record',original?'Original file':'Converted MP4')
    if(deps.Import?.length)node(finish,'Request library refresh',deps.Import.join(' + '))
    else if(deps.unavailable)node(finish,'Refresh settings','Unavailable')
   }
@@ -1354,7 +1351,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    const when=get('when'),order=get('order')
    for(const [k,v] of Object.entries(whenText))when.add(new Option(v,k))
    when.value=mode()
-   when.onchange=()=>get('help').textContent=when.value==='manual'?'Rules are saved but inactive.':when.value==='available'?'Import the original if no server responds.':'Retry failed conversions from Activity → Queue.'
+   when.onchange=()=>get('help').textContent=when.value==='manual'?'Rules are saved but inactive.':'Keep matching downloads in the local queue and retry automatically when workers are offline.'
    when.onchange()
    for(let n=0;n<entries.length+Number(fresh);n++)order.add(new Option('#'+(n+1)+(n?'':' · First'),n))
    order.value=index
@@ -1379,7 +1376,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     if(Auto&&!linked){status.textContent='Connect a worker first.';return}
     if(Auto&&!automatic&&!await arrConfirm('Enable automatic conversion?','Converted MP4s replace the downloaded originals.'))return
     get('save-rules').disabled=get('remove').disabled=true
-    if(await refresh({Op:'rules',Config:{Auto},Rules:{AvailableOnly:policy==='available',Entries:next}}))row.close()
+    if(await refresh({Op:'rules',Config:{Auto},Rules:{Entries:next}}))row.close()
     else{status.textContent=note.textContent;get('save-rules').disabled=get('remove').disabled=false}
    }
    document.body.append(row)

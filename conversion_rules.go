@@ -8,7 +8,6 @@ import (
 // Zero values preserve existing automatic jobs and allow all profile decisions.
 type conversionRules struct {
 	Entries       []videoRule
-	AvailableOnly bool
 	MinimumHeight int
 	Source        string
 	VideoOnly     bool
@@ -42,7 +41,7 @@ func (r conversionRules) matches(m sourceMedia) bool {
 }
 
 func (q *arrQueue) automaticEnabled() bool {
-	return q.Config.Auto && len(q.enabledWorkers()) > 0 && !(q.Rules.AvailableOnly && q.Paused)
+	return q.Config.Auto && len(q.enabledWorkers()) > 0
 }
 
 type videoRule struct {

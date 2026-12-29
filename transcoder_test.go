@@ -256,7 +256,9 @@ func TestArrTLS(t *testing.T) {
 		app.arr.dir = t.TempDir()
 		app.arr.Config = cfg
 		app.arr.Config.Auto = true
-		app.arr.Rules.AvailableOnly = true
+		if err := os.Mkdir(filepath.Join(base, arrStageDir), 0755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.Mkdir(filepath.Join(base, "Show"), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -301,10 +303,37 @@ func TestArrTLS(t *testing.T) {
 			}
 			if target == "Show/offline.mkv" {
 				app.arrStep()
-				if !strings.Contains(j.Detail, "No reachable worker") {
+				if j.State != "Waiting" || j.Worker != "" || !strings.Contains(j.Detail, "queued locally") {
 					t.Fatal("offline", j)
 				}
-				input = filepath.Join(base, target)
+				if filepath.Dir(stage) != arrStageDir {
+					t.Fatal(stage)
+				}
+				if _, err := os.Stat(filepath.Join(base, target)); !os.IsNotExist(err) {
+					t.Fatal("early publish")
+				}
+				if _, err := os.Stat(filepath.Join(base, stage)); err != nil {
+					t.Fatal(err)
+				}
+				if app.dispatch(false) {
+					t.Fatal("retry without delay")
+				}
+				data, err := os.ReadFile(filepath.Join(app.arr.dir, "arrtranscoder.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var saved arrQueue
+				if err = json.Unmarshal(data, &saved); err != nil {
+					t.Fatal(err)
+				}
+				app.arr.Jobs = saved.Jobs
+				j = &app.arr.Jobs[len(app.arr.Jobs)-1]
+				if j.State != "Waiting" || j.Path != stage {
+					t.Fatal(j)
+				}
+				app.arr.Config.Address = cfg.Address
+				app.arrStep()
+				input = filepath.Join(base, "Show/offline.mp4")
 			} else if target == "Show/test.mkv" {
 				if j.Op != "convert" || j.State != "Queued" {
 					t.Fatal("auto", j)
@@ -456,7 +485,7 @@ func TestVideoRules(t *testing.T) {
 	app := new(App)
 	app.arr.dir = t.TempDir()
 	app.arr.Config = arrConfig{Pair: "key", Address: "worker"}
-	rules := conversionRules{Source: "modern", MinimumHeight: 1440, VideoOnly: true, AvailableOnly: true}
+	rules := conversionRules{Source: "modern", MinimumHeight: 1440, VideoOnly: true}
 	w := httptest.NewRecorder()
 	app.arrAction(w, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "rules", Rules: rules, Config: arrConfig{Auto: true}})
 	if w.Code != 200 || !reflect.DeepEqual(app.arr.Rules, rules) || app.arr.stagePath("x.mp4") == "" {

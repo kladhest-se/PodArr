@@ -357,6 +357,11 @@ func (a *App) download(id string, v Episode) error {
 		return err
 	}
 	defer root.Close()
+	if filepath.Dir(v.File) == arrStageDir {
+		if err := ensureStage(root); err != nil {
+			return err
+		}
+	}
 	var body io.Reader
 	var length int64
 	var videoTotal atomic.Int64
