@@ -27,6 +27,7 @@ type outputSpec struct {
 
 // A profile belongs to the client library, independently of worker selection.
 type conversionProfile struct {
+	MaxGrowth                   int
 	Preset, Video               string
 	Quality, Bitrate            int
 	CopyCompatible, AllowLarger bool
@@ -35,16 +36,16 @@ type conversionProfile struct {
 func (p conversionProfile) effective() conversionProfile {
 	switch p.Preset {
 	case "", "apple":
-		return conversionProfile{"apple", "hevc", 23, 192, true, true}
+		return conversionProfile{0, "apple", "hevc", 23, 192, true, true}
 	case "universal":
-		return conversionProfile{"universal", "h264", 20, 192, true, true}
+		return conversionProfile{0, "universal", "h264", 20, 192, true, true}
 	case "compact":
-		return conversionProfile{"compact", "hevc", 28, 128, true, false}
+		return conversionProfile{0, "compact", "hevc", 28, 128, true, false}
 	}
 	return p
 }
 func (p conversionProfile) valid() bool {
-	return (p.Preset == "apple" || p.Preset == "universal" || p.Preset == "compact" || p.Preset == "custom") && (p.Video == "h264" || p.Video == "hevc") && p.Quality >= 16 && p.Quality <= 32 && p.Bitrate >= 96 && p.Bitrate <= 320
+	return p.MaxGrowth >= 0 && p.MaxGrowth <= 900 && (p.Preset == "apple" || p.Preset == "universal" || p.Preset == "compact" || p.Preset == "custom") && (p.Video == "h264" || p.Video == "hevc") && p.Quality >= 16 && p.Quality <= 32 && p.Bitrate >= 96 && p.Bitrate <= 320
 }
 
 func (p conversionProfile) decide(m sourceMedia, path string) (*outputSpec, string) {

@@ -592,3 +592,5 @@ dialog.arrTrace header h2{margin:0}
 .arrTrace section small{margin-top:10px}
 .arrActivity button.arrTraceLink,.row button.arrTraceLink{background:none;border:none;color:var(--accent,#58d7e9);padding:3px 0;text-align:left;white-space:normal;overflow-wrap:anywhere;font-weight:650}
 .arrTraceLink:hover{text-decoration:underline}
+
+#arrReload{position:fixed;bottom:1rem;right:1rem;z-index:9999;background:#62dce6;color:#102332;padding:.7rem 1rem;border-radius:.6rem}

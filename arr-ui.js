@@ -1121,6 +1121,8 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
  document.body.append(d)
  d.showModal()
  function paint(j,x,v){
+  const duration=n=>Math.floor(n/60)+'m '+Math.floor(n%60)+'s'
+  const elapsed=(start,end)=>start&&(end||!j.FinishedAt)&&(!done||end)?duration(Math.max(0,(end||Date.now()/1000)-start)):''
   const steps=[]
   function step(label,detail=''){steps.push([label,detail])}
   let index=0,done=false,problem=false,label='',worker='',percent
@@ -1152,11 +1154,11 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
     step('Queue for conversion',worker||'Local queue')
     if(['Encoding','Receiving'].includes(s))percent=j.Percent
     if(s==='Encoding')index=steps.length
-    step('Transcode',j.Output?.Video?.Codec?.toUpperCase()||'')
+    step('Transcode',[j.Output?.Video?.Codec?.toUpperCase(),elapsed(j.EncodedAt,j.VerifyAt||j.ReceiveAt||j.FinishedAt)].filter(Boolean).join(' · '))
     if(verify!==null){index=steps.length;percent=verify}
-    if(j.VerificationSeen||verify!==null)step('Verify video and audio')
+    if(j.VerificationSeen||verify!==null)step('Verify video and audio',elapsed(j.VerifyAt,j.ReceiveAt||j.FinishedAt))
     if(s==='Receiving')index=steps.length
-    step('Receive and check transfer')
+    step('Receive and check transfer',elapsed(j.ReceiveAt,j.FinishedAt))
    }
    if(s==='Importing')index=steps.length
    if(!scan||s==='Importing'||s==='Complete')step('Import and save library record')
@@ -1165,6 +1167,18 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
   if(done)index=steps.length
   const summary=label+(Number.isFinite(percent)?' · '+percent+'%':'')
   const details=[['Status details',j?.Detail||(!j&&v?.Error)],['Worker',worker],['Destination',j?.Target&&(j.Op==='convert'&&j.Detail!=='Imported original'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target)],['Remote job',j?.JobID],['Refresh after import',notifications&&notifications+' · matching libraries only, delivery unconfirmed']]
+  if(j){
+   const stats=verificationPercent(j)!==null?j.VerifyStats:j.Stats
+   const size=n=>(n/1048576).toFixed(1)+' MiB'
+   const out=j.ResultSize||j.Stats?.Bytes
+   if(j.Size&&out)details.push(['Source → output',size(j.Size)+' → '+size(out)])
+   if(j.Stats?.Encoder)details.push(['Encoder',j.Stats.Encoder+(j.Stats.Fallback?' · CPU fallback':/vaapi|nvenc|qsv/.test(j.Stats.Encoder)?' · GPU':j.Stats.Encoder==='copy'?'':' · CPU')])
+   if(j.FallbackReason)details.push(['Retry',j.FallbackReason])
+   if(j.State==='Encoding'&&stats?.Speed>0){
+    const eta=(stats.Duration-stats.Position)/stats.Speed
+    details.unshift(['Current speed',[stats.FPS>0&&stats.FPS.toFixed(1)+' fps',stats.Speed.toFixed(2)+'×',eta>0&&duration(eta)+' left'].filter(Boolean).join(' · ')])
+   }
+  }
   const key=JSON.stringify([steps,index,problem,summary,details])
   if(key===last)return
   last=key
@@ -1257,6 +1271,8 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       link.type='button';link.className='arrTraceLink'
       link.title='View job progress'
       link.onclick=()=>arrUI.jobProgress(pod,j.Channel,j.Episode,j)
+      row.style.cursor='pointer'
+      row.onclick=e=>{if(!e.target.closest('button,a,input,select')&&!window.getSelection()?.toString())link.click()}
       const phase=j.Op==='scan'?(j.Worker?'Remote scan':'Local scan'):'Transcode'
       const verify=verificationPercent(j)
       const state=verify!==null?'Verifying':j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
@@ -1609,7 +1625,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   <label><input type="checkbox" data-copy> Copy compatible streams</label>
   <p>Keep matching video and AAC-LC mono or stereo audio. Quality and bitrate apply only when encoding.</p>
   <label><input type="checkbox" data-larger> Allow larger output files</label>
-  <p>When off, the original stays in the library if the new file is larger.</p>
+  <label data-growth-row>Maximum increase (% · 0 for unlimited)<input data-growth type="number" min="0" max="900" required></label>
   <h3>Source protection</h3>
   <p>Keep resolution and frame rate. Skip HDR, high bit depth, embedded subtitles and extra tracks. Multichannel audio is downmixed to stereo.</p>
   <p>Applies to new jobs on all connected servers. Scan the library again to refresh previous results.</p>
@@ -1617,10 +1633,12 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   document.body.append(d)
   const field=k=>d.querySelector('[data-'+k+']')
   const preset=field('preset'),video=field('video'),quality=field('quality'),rate=field('rate'),copy=field('copy'),larger=field('larger')
+  const growth=field('growth')
+  larger.onchange=()=>{field('growth-row').hidden=growth.disabled=preset.value!=='custom'||!larger.checked}
   function display(p){
    preset.value=p.Preset
    video.value=p.Video;quality.value=p.Quality;rate.value=p.Bitrate
-   copy.checked=p.CopyCompatible;larger.checked=p.AllowLarger
+   copy.checked=p.CopyCompatible;larger.checked=p.AllowLarger;growth.value=p.MaxGrowth||0;larger.onchange()
    for(const input of [video,quality,rate,copy,larger])input.disabled=p.Preset!=='custom'
    field('summary').textContent={apple:'Target HEVC for recent iPhone, iPad and Apple TV devices.',universal:'Target H.264 for broader playback support.',compact:'Use stronger compression and keep the original if the output grows.',custom:'Choose the output for this library.'}[p.Preset]
   }
@@ -1629,9 +1647,9 @@ arrUI.conversions=async(host,pod,queue=false)=>{
   d.querySelector('button').onclick=field('cancel').onclick=()=>d.close()
   d.onclose=()=>d.remove()
   field('apply').onclick=async()=>{
-   if(!quality.reportValidity()||!rate.reportValidity())return
+   if(!growth.reportValidity()||!quality.reportValidity()||!rate.reportValidity())return
    field('apply').disabled=true
-   if(await refresh({Op:'profile',Profile:{Preset:preset.value,Video:video.value,Quality:+quality.value,Bitrate:+rate.value,CopyCompatible:copy.checked,AllowLarger:larger.checked}}))d.close()
+   if(await refresh({Op:'profile',Profile:{Preset:preset.value,Video:video.value,Quality:+quality.value,Bitrate:+rate.value,CopyCompatible:copy.checked,MaxGrowth:growth.disabled?0:+growth.value,AllowLarger:larger.checked}}))d.close()
    else{d.querySelector('[role=status]').textContent=note.textContent;field('apply').disabled=false}
   }
   d.showModal()
@@ -1714,8 +1732,10 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    list.replaceChildren()
    const count=document.createElement('p');count.textContent=visible.length+' videos';list.append(count)
    for(const j of visible){
-    const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
-    label.textContent=j.Title
+    const row=document.createElement('div'),label=document.createElement('button'),detail=document.createElement('small')
+    label.type='button';label.className='arrTraceLink'
+    label.onclick=()=>arrUI.jobProgress(pod,j.Channel,j.Episode,j)
+    label.textContent=j.Title+' ›'
     const verify=verificationPercent(j)
     detail.textContent=[verify!==null?'Verifying':j.State,labels[j.Profile?.Preset],j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?(verify??j.Percent)+'%':'',verify===null?j.Detail:'',j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
     row.append(label,detail)
@@ -1981,3 +2001,18 @@ arrUI.youtubeAccess=function(host,pod){
  button.onclick=()=>check(true)
  check(false)
 }
+
+// Offer a reload after an upgrade without discarding unfinished edits.
+document.addEventListener('visibilitychange',async()=>{
+ if(document.hidden||document.getElementById('arrReload'))return
+ try{
+  const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
+  const version=response.headers.get('X-Arr-Version')
+  if(!response.ok||!version||version==='0.1-0076'||document.getElementById('arrReload'))return
+  const button=document.createElement('button')
+  button.id='arrReload'
+  button.textContent='Updated to '+version+' · Reload'
+  button.onclick=()=>location.reload()
+  document.body.append(button)
+ }catch{}
+})

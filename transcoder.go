@@ -29,17 +29,26 @@ type arrItem struct {
 	Channel, Episode, Title, Base, Path string
 	Size, Modified                      int64
 }
+type arrProgress struct {
+	Encoder                        string
+	Fallback, HardwareDecode       bool
+	Duration, Position, FPS, Speed float64
+	Bytes                          int64
+}
 type arrJob struct {
-	Attempt     string
-	Rules       conversionRules
-	Target      string `json:",omitempty"`
-	Output      *outputSpec
-	AutoConvert bool
-	Profile     conversionProfile
-	JobID       string
-	Position    int
-	Worker      string
-	retryAt     time.Time
+	Stats, VerifyStats                                     *arrProgress
+	EncodedAt, VerifyAt, ReceiveAt, FinishedAt, ResultSize int64
+	FallbackReason                                         string
+	Attempt                                                string
+	Rules                                                  conversionRules
+	Target                                                 string `json:",omitempty"`
+	Output                                                 *outputSpec
+	AutoConvert                                            bool
+	Profile                                                conversionProfile
+	JobID                                                  string
+	Position                                               int
+	Worker                                                 string
+	retryAt                                                time.Time
 	arrItem
 	ID, Op, State, Detail string
 	Percent               int
@@ -95,6 +104,7 @@ func (j *arrJob) cleanupOriginal() bool {
 }
 
 type arrResponse struct {
+	Progress              *arrProgress
 	Media                 *sourceMedia
 	JobID                 string
 	Position              int
@@ -186,6 +196,10 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 
 	req.Header.Set("X-Transcode-Client", c.clientID())
+	req.Header.Set("X-Arr-Version", "0.1-0076")
+	if len(j.Title) > 0 && len(j.Title) <= 1024 {
+		req.Header.Set("X-Arr-Title", base64.RawURLEncoding.EncodeToString([]byte(j.Title)))
+	}
 	if j.Op == "convert" && j.Attempt != "" {
 		req.Header.Set("X-Brokkr-Attempt", j.Attempt)
 	}
@@ -258,7 +272,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		defer finished.Close()
 		source = finished
 	}
-	progress(arrResponse{State: "Receiving", JobID: x.JobID, Detail: "Receiving MP4"})
+	progress(arrResponse{State: "Receiving", Size: x.Size, JobID: x.JobID, Detail: "Receiving MP4"})
 	root, e := os.OpenRoot(j.Base)
 	if e != nil {
 		return fail("Storage unavailable")
@@ -278,7 +292,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 			break
 		}
 		received += n
-		progress(arrResponse{State: "Receiving", JobID: x.JobID, Percent: min(99, int(100*received/x.Size)), Detail: "Receiving MP4"})
+		progress(arrResponse{State: "Receiving", Size: x.Size, JobID: x.JobID, Percent: min(99, int(100*received/x.Size)), Detail: "Receiving MP4"})
 	}
 	if e == nil {
 		e = f.Sync()
@@ -821,7 +835,12 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 				}
 			case "retry":
 				if (j.State == "Failed" || j.State == "Cancelled") && q.active[j.ID] == nil {
+					j.FinishedAt = 0
+					j.ReceiveAt = 0
 					if j.Attempt == "" {
+						j.Stats, j.VerifyStats = nil, nil
+						j.FallbackReason = ""
+						j.EncodedAt, j.VerifyAt, j.ResultSize = 0, 0, 0
 						j.JobID = ""
 						j.Worker = ""
 					}
@@ -944,6 +963,35 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 				j.State = x.State
 				j.Worker = job.Worker
 				j.Percent = x.Percent
+				now := time.Now().Unix()
+				if x.Size > 0 {
+					j.ResultSize = x.Size
+				}
+				if x.State == "Receiving" && j.ReceiveAt == 0 {
+					j.ReceiveAt = now
+				}
+				if x.State == "Encoding" {
+					if strings.HasPrefix(x.Detail, "Verifying video and audio · ") {
+						if j.VerifyAt == 0 {
+							j.VerifyAt = now
+						}
+						j.VerifyStats = x.Progress
+					} else {
+						if strings.Contains(x.Detail, "CPU fallback") {
+							j.FallbackReason = x.Detail
+							j.VerifyAt = 0
+							j.VerifyStats = nil
+							j.VerificationSeen = false
+							j.EncodedAt = 0
+						}
+						if j.EncodedAt == 0 {
+							j.EncodedAt = now
+						}
+						if x.Progress != nil {
+							j.Stats = x.Progress
+						}
+					}
+				}
 				if x.State == "Encoding" && strings.HasPrefix(x.Detail, "Verifying video and audio · ") {
 					j.VerificationSeen = true
 				}
@@ -1033,7 +1081,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 			x.State = "Skipped"
 		}
 	}
-	if tmp != "" && job.Profile.Preset != "" && !job.Profile.AllowLarger && x.Size > job.Size {
+	if tmp != "" && job.Profile.Preset != "" && x.Size > job.Size && (!job.Profile.AllowLarger || job.Profile.MaxGrowth > 0 && float64(x.Size-job.Size)*100 > float64(job.Size)*float64(job.Profile.MaxGrowth)) {
 		x.State = "Skipped"
 		x.Detail = "Output larger than source · original retained"
 	}
@@ -1120,6 +1168,9 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}
 		j.Detail = x.Detail
 		j.Percent = x.Percent
+		if x.State != "Waiting" {
+			j.FinishedAt = time.Now().Unix()
+		}
 		j.Position = x.Position
 		if x.JobID != "" {
 			j.JobID = x.JobID

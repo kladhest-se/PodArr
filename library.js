@@ -123,7 +123,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0075');return
+ updatePanel($('releasePanel'),'podarr','0.1-0076');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
@@ -158,6 +158,9 @@ function render(){
   link.type='button';link.className='arrTraceLink';link.textContent='View progress ›'
   link.onclick=e=>{e.stopPropagation();arrUI.jobProgress(true,row.dataset.id,row.dataset.episode)}
   row.querySelector('.grow')?.append(link)
+  row.addEventListener('click',e=>{
+   if(!e.target.closest('button,a,input,select,details,label,[data-action]')&&!window.getSelection()?.toString()){e.stopPropagation();link.click()}
+  })
  }
  if(view==='Queue')arrUI.conversions($('main').querySelector('.queueTools'),true,true)
 }
