@@ -140,7 +140,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0085');return
+ updatePanel($('releasePanel'),'podarr','0.1-0086');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()

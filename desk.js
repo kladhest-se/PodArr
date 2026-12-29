@@ -2,10 +2,10 @@ function updatePanel(host,slug,version){
  const pod=slug==='podarr',call=(action,ID)=>pod?api(action,{ID}):sys(action,{ID})
  const repo='https://github.com/kladhest-se/'+slug
  host.innerHTML=`<section class="updateHub">
- <div class="buildBar"><div><small>Installed application</small><h3>${pod?'PodArr':'PlayArr'} <span data-build></span></h3><small data-platform></small></div>
+ <div class="buildSummary"><div class="buildBar"><div><small>Installed application</small><h3>${pod?'PodArr':'PlayArr'} <span data-build></span></h3><small data-platform></small></div>
  <label>Update channel<select id="channelPick" disabled><option value="stable">Stable</option><option value="branch:main">Development</option></select></label></div>
  <p data-hint></p><div class="buildActions"><button id="checkTools">Check for updates</button><button class="primary" data-apply hidden>Install update</button><button data-reset hidden>Restore bundled app</button><a target="_blank" rel="noopener">View on GitHub ↗</a></div>
- <p role="status" aria-live="polite"></p><div data-history></div></section>${pod?'<h3>Download tools</h3><p class="muted" data-managed></p><div id="podTools"></div><h3>Update history</h3><section class="panel" data-updates></section>':''}`
+ <p role="status" aria-live="polite"></p></div><div data-history></div></section>${pod?'<h3>Download tools</h3><p class="muted" data-managed></p><div id="podTools"></div><h3>Update history</h3><section class="panel" data-updates></section>':''}`
  const get=s=>host.querySelector(s),pick=get('select'),note=get('[role=status]'),check=get('#checkTools'),install=get('[data-apply]'),reset=get('[data-reset]'),history=get('[data-history]')
  const short=s=>/^[a-f0-9]{40}$/.test(s)?s.slice(0,10):s
  let state,ref
@@ -21,6 +21,7 @@ function updatePanel(host,slug,version){
    const row=document.createElement('article'),title=document.createElement('h3'),date=document.createElement('time'),badge=document.createElement('span')
    title.textContent=short(item.Ref);date.textContent=item.Date?.slice(0,10)||''
    badge.textContent=item.Ref===state.Installed?'Installed':pick.selectedOptions[0].text
+   if(item.Ref===state.Installed)badge.className="currentBuild"
    title.append(date,badge);row.append(title)
    for(let line of (item.Notes||'No release notes provided.').split(/\r?\n/)){
     line=line.trim().replace(/\*\*/g,'');if(!line)continue
@@ -51,7 +52,7 @@ function updatePanel(host,slug,version){
    last=JSON.parse(localStorage.getItem(cache))
   }catch{}
   timeline(legacy?[]:x.History||last?.entries)
-  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check GitHub for builds and release notes.':!ref?(x.Errors?.length?x.Errors[0]:'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a supported Synology or Docker build.':x.Ready?'Ready to install':x.Errors?.[0]||(dev?'Waiting for the Linux build of this commit. Check again after GitHub Actions finishes.':'No compatible build available yet.'))
+  note.textContent=legacy?'Previous selection · '+x.Target:!checked?'Check for updates to see the latest build.':!ref?(x.Errors?.length?x.Errors[0]:'No published builds for this channel yet.'):ref===x.Installed?'Up to date':short(ref)+' · '+(!x.CanInstall?'In-app installation requires a supported Synology or Docker build.':x.Ready?'Ready to install':x.Errors?.[0]||(dev?'Waiting for the Linux build of this commit. Check again after GitHub Actions finishes.':'No compatible build available yet.'))
   if(!legacy&&!x.History?.length&&last?.at)note.textContent+=' Showing changes from '+new Date(last.at).toLocaleString()+'.'
  }
  async function read(checked){
@@ -74,7 +75,7 @@ function updatePanel(host,slug,version){
   }catch(e){note.textContent=e.message}finally{busy(false)}
  }
  pick.onchange=async()=>{
-  if(pick.value==='branch:main'&&!await arrConfirm('Switch to Development','Development builds can be unstable and may change your SQLite database. Once a Development build runs, you cannot switch back to Stable or restore the bundled app here. Keep a separate backup before installing.')){
+  if(pick.value==='branch:main'&&!await arrConfirm('Switch to Development','Development builds can be unstable and may change your SQLite database. Once a Development build runs, you cannot switch back to Stable or restore the bundled app here. Keep a separate backup before installing.',{drawer:true})){
    pick.value=state.Target
    return
   }
@@ -84,7 +85,7 @@ function updatePanel(host,slug,version){
  async function apply(target){
   const restore=target==='@bundle'
   const warn=!restore&&state.Target==='branch:main'&&!state.DevelopmentOnly?' Development may change the database. You cannot switch back to Stable or the bundled app after installation.':''
-  if(!await arrConfirm(restore?'Restore app':'Install update',(restore?'Restore the bundled app':'Install '+short(target))+' and restart? This saves a database backup and interrupts playback.'+warn))return
+  if(!await arrConfirm(restore?'Restore app':'Install update',(restore?'Restore the bundled app':'Install '+short(target))+' and restart? This saves a database backup and interrupts playback.'+warn,{drawer:true}))return
   const d=document.createElement('dialog')
   d.className='arrConversions updateLog'
   d.setAttribute('aria-label','Application update')

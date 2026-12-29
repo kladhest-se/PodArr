@@ -811,7 +811,7 @@ function libraryHub({pod,root,drawer,source,tracks,read,write}){
  return {guide,schedule,skip:id=>read('skip.'+id,[0,0])}
 }
 
-function arrConfirm(label,message){
+function arrConfirm(label,message,{drawer=false}={}){
  return new Promise(resolve=>{
   const d=document.createElement('dialog')
   d.className='arrConfirm';d.setAttribute('aria-label',label)
@@ -819,6 +819,13 @@ function arrConfirm(label,message){
   d.querySelector('h2').textContent=label
   d.querySelector('p').textContent=message
   const [cancel,accept]=d.querySelectorAll('button')
+  if(drawer){
+   d.classList.add('updateDrawer')
+   const head=document.createElement('header'),close=document.createElement('button')
+   close.type='button';close.setAttribute('aria-label','Close');close.textContent='×'
+   close.onclick=()=>d.close()
+   head.append(d.querySelector('h2'),close);d.prepend(head)
+  }
   accept.textContent=label;accept.onclick=()=>d.close('yes');cancel.onclick=()=>d.close()
   d.onclose=()=>{d.remove();resolve(d.returnValue==='yes')}
   document.body.append(d);d.showModal()
@@ -2079,7 +2086,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0085'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0086'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'
