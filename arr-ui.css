@@ -722,3 +722,7 @@ nav .settingsGroup button{width:100%;text-align:left}
 #main .settingsList .settingCluster button:not([hidden]){width:100%;gap:3px;padding:12px 16px;border:0;border-top:1px solid var(--arr-line);border-radius:0;background:transparent;box-shadow:none}
 #main .settingsList .settingCluster button:is(:hover,:focus-visible){background:#40bed615}
 #main .settingCluster small{padding-left:40px}
+
+nav .settingsGroup summary:after{margin-left:auto}
+nav :is(.settingsGroup,.libraryCategories) :is(button,summary){display:flex;align-items:center;gap:7px;line-height:1.35}
+nav :is(.settingsGroup,.libraryCategories) svg,nav .sub svg{display:inline-block;flex:none;width:16px;height:16px;margin:0;pointer-events:none}

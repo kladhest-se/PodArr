@@ -1136,4 +1136,4 @@ function seasonPicker(c,season){
  d.onclose=()=>d.remove();document.body.append(d);d.showModal()
 }
 
-function manageMenu(){return `<details class="moreActions"><summary aria-label="Manage podcast">•••</summary><div class="actions"><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button class="danger" data-do="remove">Remove podcast…</button><button data-cover-id="${selected}">Artwork</button>${control('recoverArt','Recover artwork')}${control('plan','Rename preview')+control('move','Move podcast')}${control('match','Match existing files')+control('feed','Private RSS')+control('revoke','Revoke RSS')}</div></details>`}
+function manageMenu(){return `<details class="moreActions"><summary aria-label="Manage podcast">•••</summary><div class="actions"><button class="danger" data-do="remove">Remove podcast…</button><button data-cover-id="${selected}">Artwork</button>${control('recoverArt','Recover artwork')}${control('plan','Rename preview')+control('move','Move podcast')}${control('match','Match existing files')+control('feed','Private RSS')+control('revoke','Revoke RSS')}</div></details>`}

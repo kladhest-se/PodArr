@@ -105,6 +105,7 @@ func (j *arrJob) cleanupOriginal() bool {
 }
 
 type arrResponse struct {
+	discardOutput         bool // local decision, never supplied by the worker
 	Progress              *arrProgress
 	Media                 *sourceMedia
 	JobID                 string
@@ -146,6 +147,28 @@ func (c arrConfig) client() (*http.Client, string, error) {
 func localWait() arrResponse {
 	return arrResponse{State: "Waiting", Detail: "No reachable worker · queued locally · automatic retry in 12s"}
 }
+
+// Reject malformed responses, but treat excessive growth like a profile skip.
+// The worker still owns the output, so discard it without staging it locally.
+func (j arrJob) checkOutputSize(x *arrResponse) error {
+	if j.Op != "convert" {
+		return errors.New("Unexpected conversion output for " + j.Op)
+	}
+	if x.Size <= 0 {
+		return fmt.Errorf("Worker reported empty or invalid output (%d bytes)", x.Size)
+	}
+	if j.Size <= 0 {
+		return fmt.Errorf("Invalid source size (%d bytes)", j.Size)
+	}
+	const margin = 100 << 20
+	if (x.Size-margin-1)/10 >= j.Size {
+		x.State = "Skipped"
+		x.discardOutput = true
+		x.Detail = fmt.Sprintf("Output %.1f MiB exceeds safety limit (10× source %.1f MiB + 100 MiB) · original retained", float64(x.Size)/(1<<20), float64(j.Size)/(1<<20))
+	}
+	return nil
+}
+
 func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse)) (arrResponse, string, error) {
 	var x arrResponse
 	fail := func(s string) (arrResponse, string, error) { return arrResponse{}, "", errors.New(s) }
@@ -197,7 +220,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 
 	req.Header.Set("X-Transcode-Client", c.clientID())
-	req.Header.Set("X-Arr-Version", "0.1-0088")
+	req.Header.Set("X-Arr-Version", "0.1-0091")
 	if len(j.Title) > 0 && len(j.Title) <= 1024 {
 		req.Header.Set("X-Arr-Title", base64.RawURLEncoding.EncodeToString([]byte(j.Title)))
 	}
@@ -249,8 +272,8 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	if x.State != "Ready" {
 		return x, "", nil
 	}
-	if j.Op != "convert" || x.Size <= 0 || x.Size > j.Size*10+104857600 {
-		return fail("Invalid output size")
+	if err := j.checkOutputSize(&x); err != nil || x.discardOutput {
+		return x, "", err
 	}
 	var source io.Reader = reader
 	if c.Finished != "" {
@@ -1159,7 +1182,11 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}
 		j.Worker = job.Worker
 		if x.State == "Complete" || x.State == "Skipped" {
-			q.release(j, "ack")
+			if x.discardOutput {
+				q.release(j, "cancel")
+			} else {
+				q.release(j, "ack")
+			}
 		}
 		if x.State == "Cancelled" {
 			q.release(j, "cancel")

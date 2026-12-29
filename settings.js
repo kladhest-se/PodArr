@@ -1,17 +1,28 @@
 let prefs, draft, section='',dirty=false,previewTimer,previewID=0
+const groupIcons={
+ Application:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ 'Media library':'M2 6h8l2 2h10v12H2z',
+ 'Quality & encoding':'M4 20v-6m0-4V4m8 16V9m0-4V4m8 16v-3m0-4V4M2 10h4v4H2zM10 5h4v4h-4zM18 13h4v4h-4z',
+ Downloads:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+ Integrations:'M9 15l6-6M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
+ System:'M3 4h18v16H3zM3 10h18M6 7h1M7 15h3m4 0h3'
+}
+function sidebarIcon(path){
+ return '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'
+}
 const podGroups=[
  ["Application",[["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"],
   ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"],
   ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]],
  ["Media library",[["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"],
   ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]],
- ["Downloads",[["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"],
-  ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"],
-  ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]],
+ ["Downloads",[["Downloads", "Download limits and file handling", "M12 3v11m-5-5 5 5 5-5M3 16v5h18v-5"],
+  ["Quality", "Audio format, bitrate and video resolution", "M3 5h18v14H3zM7 10v4m3-4v4m-3-2h3M14 10h1a2 2 0 0 1 0 4h-1z"],
+  ["Automation", "Feed checks, cleanup and backups", "M21 12a9 9 0 1 1-9-9h6M15 1l3 2-3 3M12 8v5l3 2"]]],
  ["Integrations",[["Services", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"],
   ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"],
   ["Remote Transcoding", "Remote transcoder connections and priorities", "M3 4h18v6H3z M3 14h18v6H3z M6 7h3 M6 17h3"]]],
- ['System',[['Status','Health, maintenance and backups','M4 4h16v13H4zM2 20h20'],['Updates','Versions and release channels','M12 3v12M7 10l5 5 5-5M3 15v6h18v-6']]]
+ ['System',[['Status','Health, maintenance and backups','M4 4h16v13H4zM2 20h20'],['Updates','Versions and release channels','M12 2v12m-5-5 5 5 5-5M3 15v5h18v-5']]]
 ]
 const sections=podGroups.filter(([title])=>title!=='System').flatMap(g=>g[1].map(row=>row[0]))
 function openPreference(name){

@@ -112,7 +112,7 @@ function render(){
   for(const kind of kinds){
    const b=document.createElement('button')
    b.dataset.view=kind
-   b.textContent=kind+' Podcasts'
+   b.innerHTML=sidebarIcon(kind==='Audio'?'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4':'M3 5h18v14H3zM10 9l5 3-5 3z')+kind+' Podcasts'
    links.append(b)
   }
   parentLibrary.after(links)
@@ -135,10 +135,10 @@ function render(){
     const group=document.createElement('details')
     group.className='settingsGroup';group.name='preferences'
     const summary=document.createElement('summary')
-    summary.textContent=title;group.append(summary);links.append(group)
-    for(const [name] of items){
+    summary.innerHTML=sidebarIcon(groupIcons[title])+title;group.append(summary);links.append(group)
+    for(const [name,,path] of items){
      const b=document.createElement('button')
-     b.textContent=name;b.dataset.section=name;group.append(b)
+     b.innerHTML=sidebarIcon(path)+name;b.dataset.section=name;group.append(b)
      b.onclick=e=>{e.stopPropagation();closeMenu();openPreference(name)}
     }
    }
@@ -154,20 +154,20 @@ function render(){
  if(customPage(all))return
  const isLibrary=['Audio','Video','Library'].includes(view)
  const title=view==='Library'?'Library':isLibrary?view+' Podcasts':view==='Downloads'?'Library':view
- let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
+ let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
  let content=''
  if(current){
  html+=`<section class="hero podcastHero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><div class="podSummary">
  <small>${esc([podcastSource(current),current.Author!==current.Title&&current.Author,current.Tags].filter(Boolean).join(' · '))}</small>
  <h1>${esc(current.Title)}</h1>${metadataSlot(current)}
- <div class="actions">${desk.playLink(current,true)}<button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button><button data-tool="podInfo">Podcast details</button></div>
+ <div class="actions">${desk.playLink(current,true)}<button data-tool="podInfo">Podcast details</button></div>
  ${current.RefreshFailed?'<small class="danger">Refresh failed</small>':''}
  </div></section>
  <dialog id="podDetailsDrawer" class="arrTrace" aria-label="Podcast details">
  <header><h2>Podcast details</h2><form method="dialog"><button aria-label="Close">×</button></form></header>
  <strong>${esc(current.Title)}</strong>
  <div class="podDescription">${desk.rich(current.Description||'')}</div>
- ${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>
+ ${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span></p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>
  <button data-skip-times="${current.ID}">Intro &amp; outro</button>
  ${feedStatus(current)}</dialog>
  ${showTools(current)}`

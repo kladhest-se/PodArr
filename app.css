@@ -1124,3 +1124,10 @@ dialog.podcastProfile[open]{width:min(500px,100vw);padding:0;gap:0;--inset:clamp
 .podcastProfile form :is(input,select){width:100%;min-width:0;height:42px;padding:8px 12px;margin:0;border-radius:7px;font:inherit}
 .podcastProfile form footer{justify-content:flex-end;margin:0;padding:16px var(--inset);border-top:1px solid var(--ui-line)}
 .podcastProfile [role=alert]{color:var(--danger,#ffa7a7)}
+
+#main .showBar{flex-wrap:wrap}
+#main .showBar>.actions{min-width:0;max-width:100%;flex-wrap:wrap}
+#main .arrPath p{white-space:nowrap;overflow-x:auto;max-width:100%;user-select:text}
+@media(max-width:760px){
+ #main .showBar>.actions{flex-basis:100%;justify-content:flex-start}
+}
