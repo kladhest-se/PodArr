@@ -1823,3 +1823,23 @@ async function applyPlayback(requests,pod){
  }
  return failed.length?'Plex saved. Check playback sync for '+failed.join(', '):''
 }
+
+arrUI.youtubeAccess=function(host,pod){
+ const panel=document.createElement('section')
+ panel.className='youtubeAccess'
+ panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Optional NAS session file · YouTube only, Netscape format, readable by the package account only (0600). Remove it to use public access. Never share this file.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public test clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
+ host.querySelector('h2').insertAdjacentElement('afterend',panel)
+ const button=panel.querySelector('button'),status=panel.querySelector('[role=status]')
+ async function check(test){
+  button.disabled=true
+  status.textContent=test?'Checking video access…':'Checking session file…'
+  try{
+   const x=await api(test?'youtubeTest':'youtubeStatus',{})
+   status.textContent=[x.State,x.Until?'YouTube paused until '+new Date(x.Until).toLocaleTimeString():null,x.Message].filter(Boolean).join(' · ')
+   panel.querySelector('code').textContent=x.Path
+  }catch{status.textContent='Cannot check YouTube access.'}
+  finally{button.disabled=false}
+ }
+ button.onclick=()=>check(true)
+ check(false)
+}

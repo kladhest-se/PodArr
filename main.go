@@ -29,6 +29,7 @@ var assets embed.FS
 var page []byte
 
 type App struct {
+	ytGate                           ytAccess
 	youtubeLast                      time.Time
 	tags                             tagProgress
 	plexSessions                     map[string]plexLogin
@@ -276,6 +277,9 @@ func (a *App) next(kind string) (string, Episode) {
 			if inFlight[[2]string{v.ID, v.URL}] {
 				continue
 			}
+			if v.Provider == "YouTube" && a.ytGate.paused() {
+				continue
+			}
 			if v.Provider == "YouTube" && youtubeDelay(a.prefs.YouTubeDelay) > 0 && (youtubeBusy || time.Now().Before(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)))) {
 				continue
 			}
@@ -368,7 +372,9 @@ func (a *App) download(id string, v Episode) error {
 	if v.Provider != "" {
 		reader, writer := io.Pipe()
 		defer reader.Close()
-		go func(video Episode) { writer.CloseWithError(streamVideo(ctx, video, writer, height, videoTotal.Store)) }(v)
+		go func(video Episode) {
+			writer.CloseWithError(streamVideo(ctx, video, writer, height, videoTotal.Store, a.data))
+		}(v)
 		body = reader
 	} else {
 		r, e := get(ctx, v.URL)
@@ -542,6 +548,10 @@ func (a *App) finishTransfer(id string, v Episode, started time.Time, err error)
 		}
 		ep.Stop = false
 		ep.Error = ""
+	} else if errors.Is(err, ytBlocked) || errors.Is(err, ytInvalid) {
+		a.ytGate.hold(a.data, strings.TrimPrefix(v.URL, ytPrefix))
+		ep.Status = "Queued"
+		ep.Error = err.Error()
 	} else if err != nil && ep.Attempts < a.prefs.Retries {
 		ep.Attempts++
 		ep.RetryAt = time.Now().Unix() + (30 << (ep.Attempts - 1))
@@ -716,6 +726,9 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	switch q.Action {
 	case "audioTags", "repairAudioTags":
 		out.Encode(a.tagStatus(q.Action == "repairAudioTags"))
+		return
+	case "youtubeStatus", "youtubeTest":
+		out.Encode(a.ytGate.status(r.Context(), a.data, q.Action == "youtubeTest"))
 		return
 	case "transcoder":
 		a.arrAction(w, r, q.Transcoder)
@@ -1088,7 +1101,11 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			for _, v := range c.Episodes {
 				if v.Status == "Downloading" || v.Status == "Queued" {
 					if v.Status == "Queued" && v.Provider == "YouTube" {
-						v.Stage = youtubeWait(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)), time.Now())
+						if a.ytGate.paused() {
+							v.Stage = ytWait
+						} else {
+							v.Stage = youtubeWait(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)), time.Now())
+						}
 					}
 					list = append(list, transfer{c.ID, v.ID, v.Status, v.Stage, v.Rate, v.Received, v.Size})
 				}
@@ -1455,6 +1472,7 @@ func main() {
 	}
 	a.restoreHold()
 	a.reporting()
+	a.ytGate.restore(data)
 	a.startArr(data)
 	go a.worker("Audio")
 	go a.worker("Video")

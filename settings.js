@@ -381,6 +381,7 @@ function podServices(){
  (provider?timing('Cache',provider==='Apple'?'Search, charts and show cache (minutes)':'Search cache (minutes)',provider==='Apple'?30:15,1440)+timing('LookupGap','Minimum time between lookups (seconds)',provider==='Apple'?3:2,10)+'<small>Cache for 0–1440 minutes and wait 0–10 seconds. Set either to 0 to turn it off. Cached results appear immediately.</small>':'')+
  (key==='NoIndex'?'<p>Podcast Index needs API credentials on the server.</p>':'')+
  '<div class="actions">'+(added?'<button data-remove>Remove service</button>':'')+'<button class="primary" data-apply>Apply</button></div><p>Save changes in Settings to keep these edits.</p>')
+ if(provider==='YouTube')arrUI.youtubeAccess(d,true)
  function apply(include){
  if(include){
  const inputs=[...d.querySelectorAll('[data-timing]')]

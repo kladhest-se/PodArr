@@ -1,0 +1,207 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const ytPrefix = "https://www.youtube.com/watch?v="
+const ytWait = "Authentication required · Settings → Services → YouTube"
+
+var ytBlocked = errors.New(ytWait)
+var ytID = regexp.MustCompile("^[A-Za-z0-9_-]{11}$")
+
+type ytAccess struct {
+	sync.Mutex
+	Until   time.Time
+	Video   string
+	testing bool
+	last    time.Time
+}
+
+func ytChallenge(line string) bool {
+	s := strings.ToLower(line)
+	return strings.Contains(s, "sign in to confirm") && (strings.Contains(s, "not a bot") || strings.Contains(s, "your age"))
+}
+
+func (y *ytAccess) hold(dir, id string) {
+	y.Lock()
+	defer y.Unlock()
+	y.Until = time.Now().Add(time.Hour)
+	if ytID.MatchString(id) {
+		y.Video = id
+	}
+	if dir != "" {
+		b, _ := json.Marshal(struct {
+			Until time.Time
+			Video string
+		}{y.Until, y.Video})
+		os.WriteFile(filepath.Join(dir, "youtube-pause.json"), b, 0600)
+	}
+}
+func (y *ytAccess) restore(dir string) {
+	b, e := os.ReadFile(filepath.Join(dir, "youtube-pause.json"))
+	if e == nil {
+		var v struct {
+			Until time.Time
+			Video string
+		}
+		if json.Unmarshal(b, &v) == nil && ytID.MatchString(v.Video) {
+			y.Until = v.Until
+			y.Video = v.Video
+		}
+	}
+}
+func (y *ytAccess) paused() bool { y.Lock(); defer y.Unlock(); return time.Now().Before(y.Until) }
+
+var ytInvalid = errors.New("Check youtube.cookies.txt format, expiration and private permissions")
+
+func ytFile(dir string) string { return filepath.Join(dir, "youtube.cookies.txt") }
+
+// Restrict use to a privately managed file and YouTube domains. Never allow
+// yt-dlp to rewrite the operator's file or share a writable jar between jobs.
+func ytSession(dir string) ([]byte, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	path := ytFile(dir)
+	st, e := os.Lstat(path)
+	if os.IsNotExist(e) {
+		return nil, nil
+	}
+	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 1<<20 {
+		return nil, ytInvalid
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, ytInvalid
+	}
+	defer f.Close()
+	opened, e := f.Stat()
+	if e != nil || !os.SameFile(st, opened) {
+		return nil, ytInvalid
+	}
+	raw, e := io.ReadAll(io.LimitReader(f, 1<<20))
+	if e != nil {
+		return nil, ytInvalid
+	}
+	var out strings.Builder
+	out.WriteString("# Netscape HTTP Cookie File\n")
+	count := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "#HttpOnly_") {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) != 7 {
+			return nil, ytInvalid
+		}
+		host := strings.TrimPrefix(strings.TrimPrefix(parts[0], "#HttpOnly_"), ".")
+		if host != "youtube.com" && !strings.HasSuffix(host, ".youtube.com") {
+			return nil, ytInvalid
+		}
+		if parts[4] != "" && parts[4] != "0" {
+			expires, err := strconv.ParseInt(parts[4], 10, 64)
+			if err != nil {
+				return nil, ytInvalid
+			}
+			if expires <= time.Now().Unix() {
+				continue
+			}
+		}
+		count++
+		out.WriteString(line + "\n")
+	}
+	if count == 0 {
+		return nil, ytInvalid
+	}
+	return []byte(out.String()), nil
+}
+func ytAttach(cmd *exec.Cmd, dir, raw string) (func(), error) {
+	noop := func() {}
+	if !strings.HasPrefix(raw, ytPrefix) || !ytID.MatchString(strings.TrimPrefix(raw, ytPrefix)) {
+		return noop, nil
+	}
+	data, err := ytSession(dir)
+	if err != nil || len(data) == 0 {
+		return noop, err
+	}
+	f, err := os.CreateTemp("", ".yt-session-*")
+	if err != nil {
+		return noop, ytInvalid
+	}
+	clean := func() { os.Remove(f.Name()) }
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		clean()
+		return noop, ytInvalid
+	}
+	cmd.Args = append([]string{cmd.Args[0], "--cookies", f.Name()}, cmd.Args[1:]...)
+	return clean, nil
+}
+
+func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string]any {
+	data, err := ytSession(dir)
+	state := "No session file · public access"
+	if err != nil {
+		state = ytInvalid.Error()
+	} else if len(data) > 0 {
+		state = "Session file ready · sign-in unverified"
+	}
+	result := map[string]any{"Path": ytFile(dir), "State": state}
+	y.Lock()
+	defer y.Unlock()
+	if time.Now().Before(y.Until) {
+		result["Until"] = y.Until.UnixMilli()
+	}
+	if !test || err != nil {
+		return result
+	}
+	if y.testing || time.Since(y.last) < 30*time.Second {
+		result["Message"] = "Wait 30 seconds before testing again."
+		return result
+	}
+	id := y.Video
+	if !ytID.MatchString(id) {
+		id = "BaW_jenozKc"
+	}
+	y.testing = true
+	y.last = time.Now()
+	prior := y.Until
+	y.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	raw := ytPrefix + id
+	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--simulate", "--socket-timeout", "10", "--retries", "0", "--", raw)
+	cleanup, e := ytAttach(cmd, dir, raw)
+	if e == nil {
+		defer cleanup()
+		e = cmd.Run()
+	}
+	y.Lock()
+	y.testing = false
+	if e != nil {
+		result["Message"] = "Access test failed. Check yt-dlp and the YouTube session."
+		return result
+	}
+	if !prior.Equal(y.Until) {
+		result["Message"] = "A newer download was blocked. Test again later."
+		return result
+	}
+	y.Until = time.Time{}
+	os.Remove(filepath.Join(dir, "youtube-pause.json"))
+	delete(result, "Until")
+	result["Message"] = "Video access succeeded. Queued downloads can resume. This does not verify account identity."
+	return result
+}

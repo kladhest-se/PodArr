@@ -155,13 +155,18 @@ func videoPodcast(ctx context.Context, provider, raw, kind string) (Channel, err
 	}
 	return c, nil
 }
-func streamVideo(ctx context.Context, v Episode, w io.Writer, height int, total func(int64)) error {
+func streamVideo(ctx context.Context, v Episode, w io.Writer, height int, total func(int64), dir string) error {
 	provider, raw := videoSource(v.URL)
 	if provider != v.Provider || raw == "" || raw != v.URL {
 		return errors.New("Invalid video link")
 	}
 	format := podcastFormat(v.Ext, height)
 	cmd := mediaCommand(ctx, "--no-playlist", "--progress", "--newline", "--progress-delta", "0.5", "--progress-template", "download:podarr:%(progress.total_bytes)s:%(progress.total_bytes_estimate)s", "-f", format, "-o", "-", "--", raw)
+	cleanup, err := ytAttach(cmd, dir, raw)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	cmd.Stdout = w
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
@@ -170,8 +175,12 @@ func streamVideo(ctx context.Context, v Episode, w io.Writer, height int, total 
 	if err = cmd.Start(); err != nil {
 		return err
 	}
+	blocked := false
 	lines := bufio.NewScanner(stderr)
 	for lines.Scan() {
+		if provider == "YouTube" && ytChallenge(lines.Text()) {
+			blocked = true
+		}
 		if n := progressTotal(lines.Text()); n > 0 {
 			total(n)
 		}
@@ -180,6 +189,9 @@ func streamVideo(ctx context.Context, v Episode, w io.Writer, height int, total 
 		io.Copy(io.Discard, stderr)
 	}
 	if cmd.Wait() != nil {
+		if blocked {
+			return ytBlocked
+		}
 		return errors.New("No accessible direct MP4 or M4A stream. Check the source and format.")
 	}
 	return nil
