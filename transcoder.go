@@ -42,6 +42,7 @@ type arrJob struct {
 	arrItem
 	ID, Op, State, Detail string
 	Percent               int
+	VerificationSeen      bool
 	Backup                string
 	Expires               int64
 }
@@ -808,6 +809,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 					j.JobID = ""
 					j.Worker = ""
 					j.Percent = 0
+					j.VerificationSeen = false
 					j.Position = 0
 					j.retryAt = time.Time{}
 					j.State = "Queued"
@@ -924,6 +926,9 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 				j.State = x.State
 				j.Worker = job.Worker
 				j.Percent = x.Percent
+				if x.State == "Encoding" && strings.HasPrefix(x.Detail, "Verifying video and audio · ") {
+					j.VerificationSeen = true
+				}
 				j.Position = x.Position
 				if x.JobID != "" {
 					j.JobID = x.JobID

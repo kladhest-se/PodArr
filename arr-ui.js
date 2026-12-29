@@ -1098,6 +1098,12 @@ arrUI.interests=(host,app,options,refresh)=>{
  return saved
 }
 
+// BrokkrMedia keeps Encoding at 99% during its separate decode check.
+function verificationPercent(j){
+ if(j.State!=='Encoding')return null
+ const m=/^Verifying video and audio · (\d{1,3})%$/.exec(j.Detail)
+ return m?Math.min(100,Number(m[1])):null
+}
 // Follow a download by library identity until it hands off to a specific job.
 arrUI.jobProgress=function(pod,channel,episode,initial){
  const d=document.createElement('dialog')
@@ -1129,12 +1135,13 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
    step('Import into library')
    if(v.Status==='Processing')index=1
   }else{
-   const scan=j.Op==='scan'||j.Detail==='Imported original',s=j.State
+   const scan=j.Op==='scan'||j.Detail==='Imported original',s=j.State,verify=verificationPercent(j)
    worker=x.Servers?.find(a=>a.Address===j.Worker)?.Name||j.Worker||''
    const local=s==='Waiting'&&!worker
    problem=['Cancelled','Failed'].includes(s)
    done=['Complete','Skipped','Eligible'].includes(s)
    label=local?'Waiting for a worker':s==='Checking'&&!scan?'Submitting to worker':s==='Encoding'?'Transcoding':s
+   if(verify!==null)label='Verifying video and audio'
    if(!done&&!problem&&x.Paused)label='Queue paused · '+label
    if(j.Position&&s==='Waiting')label+=' #'+j.Position
    if(j.Target){step('Download');step('Stage outside the library folder')}
@@ -1146,8 +1153,10 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
     if(['Encoding','Receiving'].includes(s))percent=j.Percent
     if(s==='Encoding')index=steps.length
     step('Transcode',j.Output?.Video?.Codec?.toUpperCase()||'')
+    if(verify!==null){index=steps.length;percent=verify}
+    if(j.VerificationSeen||verify!==null)step('Verify video and audio')
     if(s==='Receiving')index=steps.length
-    step('Receive and verify output')
+    step('Receive and check transfer')
    }
    if(s==='Importing')index=steps.length
    if(!scan||s==='Importing'||s==='Complete')step('Import and save library record')
@@ -1170,7 +1179,11 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
    const body=add(li,'div',name)
    if(detail)add(body,'small',detail)
    if(i===index&&Number.isFinite(percent)){
-    const bar=add(body,'progress','');bar.max=100;bar.value=percent;bar.setAttribute('aria-label',name)
+    const meter=add(body,'div','')
+    meter.className='arrStepMeter'
+    const bar=add(meter,'progress','')
+    add(meter,'span',percent+'%').setAttribute('aria-hidden','true')
+    bar.max=100;bar.value=percent;bar.setAttribute('aria-label',name)
    }
   })
   for(const [name,value] of details)if(value){add(info,'small',name);add(info,'div',value)}
@@ -1245,16 +1258,17 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       link.title='View job progress'
       link.onclick=()=>arrUI.jobProgress(pod,j.Channel,j.Episode,j)
       const phase=j.Op==='scan'?(j.Worker?'Remote scan':'Local scan'):'Transcode'
-      const state=j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
+      const verify=verificationPercent(j)
+      const state=verify!==null?'Verifying':j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
-      const info=[phase,server,j.Detail]
+      const info=verify!==null?['Video and audio',server]:[phase,server,j.Detail]
       if(j.Target)info.push('Destination: '+(j.Op==='convert'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target))
       el('small',info.filter(Boolean).join(' · '),main)
       if(['Encoding','Receiving'].includes(j.State)){
-       status.append(' '+j.Percent+'%')
+       status.append(' '+(verify??j.Percent)+'%')
        const bar=el('progress','',main)
-       bar.max=100;bar.value=j.Percent;bar.setAttribute('aria-label',state+' '+j.Title)
+       bar.max=100;bar.value=verify??j.Percent;bar.setAttribute('aria-label',state+' '+j.Title)
       }
       const controls=el('div','',row)
       function action(op,title){
@@ -1702,12 +1716,13 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    for(const j of visible){
     const row=document.createElement('div'),label=document.createElement('b'),detail=document.createElement('small')
     label.textContent=j.Title
-    detail.textContent=[j.State,labels[j.Profile?.Preset],j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?j.Percent+'%':'',j.Detail,j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
+    const verify=verificationPercent(j)
+    detail.textContent=[verify!==null?'Verifying':j.State,labels[j.Profile?.Preset],j.Worker,j.Position?'Queue #'+j.Position:'',['Encoding','Receiving'].includes(j.State)?(verify??j.Percent)+'%':'',verify===null?j.Detail:'',j.Expires&&j.Backup?'Backup until '+new Date(j.Expires*1000).toLocaleString():''].filter(Boolean).join(' · ')
     row.append(label,detail)
     if(['Encoding','Receiving'].includes(j.State)){
      const bar=document.createElement('progress')
      bar.max=100
-     bar.value=j.Percent
+     bar.value=verify??j.Percent
      bar.setAttribute('aria-label',j.State+' '+j.Title)
      bar.style.cssText='max-width:100%;accent-color:var(--accent)'
      row.append(bar)

@@ -586,7 +586,8 @@ dialog.arrTrace header h2{margin:0}
 .arrTrace li[data-phase=error]{color:#ff938e}
 .arrTrace li[aria-current]{font-weight:700}
 .arrTrace small{display:block;color:#a6b8c9;line-height:1.45;font-weight:400}
-.arrTrace progress{width:100%;display:block;accent-color:currentColor}
+.arrStepMeter{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;font-variant-numeric:tabular-nums;font-size:14px}
+.arrTrace progress{width:100%;min-width:0;margin:0;display:block;accent-color:currentColor}
 .arrTrace section{border-top:1px solid #435365;font-size:14px}
 .arrTrace section small{margin-top:10px}
 .arrActivity button.arrTraceLink,.row button.arrTraceLink{background:none;border:none;color:var(--accent,#58d7e9);padding:3px 0;text-align:left;white-space:normal;overflow-wrap:anywhere;font-weight:650}
