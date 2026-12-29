@@ -118,6 +118,13 @@ func videoPodcast(ctx context.Context, provider, raw, kind string) (Channel, err
 		}
 	}
 	c.Art = mediaArtwork(doc.Thumbnail, doc.Thumbnails)
+	if provider == "YouTube" && kind == "Video" {
+		for _, thumb := range doc.Thumbnails {
+			if strings.Contains(thumb.ID, "banner") && publicImage(thumb.URL) != "" {
+				c.VideoBanner = publicImage(thumb.URL)
+			}
+		}
+	}
 	entries := doc.Entries
 	if entries == nil {
 		entries = []item{doc.item}
@@ -148,7 +155,7 @@ func videoPodcast(ctx context.Context, provider, raw, kind string) (Channel, err
 		if it.Duration > 0 {
 			duration = strconv.Itoa(int(it.Duration)/60) + " min"
 		}
-		c.Episodes = append(c.Episodes, Episode{Date: date, Duration: duration, ID: key(link), Title: it.Title, URL: link, Ext: ext, Status: "Available", Provider: provider})
+		c.Episodes = append(c.Episodes, Episode{Description: it.Description, Date: date, Duration: duration, ID: key(link), Title: it.Title, URL: link, Ext: ext, Status: "Available", Provider: provider})
 	}
 	if len(c.Episodes) == 0 {
 		return c, errors.New("No public episodes available")
@@ -347,6 +354,7 @@ func channelHits(raw []byte) ([]podcastHit, error) {
 }
 
 type mediaThumbnail struct {
+	ID            string
 	URL           string
 	Width, Height int
 }

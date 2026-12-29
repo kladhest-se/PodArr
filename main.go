@@ -215,6 +215,9 @@ func (a *App) merge(c Channel, monitor bool) error {
 		}
 		old.Episodes = append(added, old.Episodes...)
 		old.Author, old.Description = c.Author, c.Description
+		if c.VideoBanner != "" {
+			old.VideoBanner = c.VideoBanner
+		}
 		old.Title = c.Title
 		old.RedirectHost = c.RedirectHost
 		old.Refreshed = time.Now().Unix()
@@ -1446,6 +1449,7 @@ func main() {
 	a.reporting()
 	a.ytGate.restore(data)
 	a.startArr(data)
+	go a.exportPlex()
 	go a.worker("Audio")
 	go a.worker("Video")
 	go a.playbackLoop()

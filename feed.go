@@ -20,6 +20,7 @@ import (
 )
 
 type Channel struct {
+	VideoBanner                                           string `json:",omitempty"`
 	CollectionID                                          int64  `json:",omitempty"`
 	InitialScan                                           string `json:",omitempty"`
 	NextCheck                                             int64  `json:",omitempty"`
