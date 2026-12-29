@@ -118,3 +118,12 @@ func TestToolSizeLimit(t *testing.T) {
 		t.Fatal("accepted oversized download")
 	}
 }
+
+func TestRetryClearsPreviousError(t *testing.T) {
+	a, c := reliabilityFixture(t)
+	c.Episodes[0].queue()
+	c.Episodes[0].Error = ytWait
+	if _, ep := a.next(c.Kind); ep.ID != c.Episodes[0].ID || ep.Error != "" || c.Episodes[0].Error != "" {
+		t.Fatal("stale error on active download")
+	}
+}

@@ -296,6 +296,7 @@ func (a *App) next(kind string) (string, Episode) {
 		return "", Episode{}
 	}
 	before := *best
+	best.Error = ""
 	best.Status = "Downloading"
 	best.Stage = ""
 	best.Received = 0
