@@ -1308,7 +1308,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Write(data)
 	case "/api/youtubeSession":
-		manageYTSession(w, r, a.data, a.access.enabled() && !a.access.open.Load())
+		manageYTSession(w, r, a.data)
 	case "/api":
 		a.api(w, r)
 	case "/folders":

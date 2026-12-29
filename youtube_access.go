@@ -211,10 +211,10 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	return result
 }
 
-func manageYTSession(w http.ResponseWriter, r *http.Request, dir string, protected bool) {
+func manageYTSession(w http.ResponseWriter, r *http.Request, dir string) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !protected || dir == "" || r.Header.Get("X-Arr-Session") != "1" {
-		http.Error(w, "Sign-in required", 403)
+	if dir == "" || r.Header.Get("X-Arr-Session") != "1" {
+		http.Error(w, "Invalid session request", 403)
 		return
 	}
 	switch r.Method {

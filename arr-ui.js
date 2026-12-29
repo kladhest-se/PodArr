@@ -1850,7 +1850,7 @@ arrUI.youtubeAccess=function(host,pod){
     file=new Blob([rows.join('\n')],{type:'text/plain'})
    }
    const res=await fetch('api/youtubeSession',{method:file?'POST':'DELETE',body:file,headers:{'X-Arr-Session':'1'},redirect:'error',mode:'same-origin'})
-   if(res.status!==204){status.textContent=res.status===403?'Enable dashboard sign-in and sign in first.':res.status===400?'Choose a valid, unexpired YouTube-only Netscape file.':'Session update failed.';return}
+   if(res.status!==204){status.textContent=res.status===401?'Sign in again to continue.':res.status===403?'Request denied. Reload the dashboard and try again.':res.status===400?'Choose a valid, unexpired YouTube-only Netscape file.':'Session update failed.';return}
    await check(false)
   }catch{status.textContent='Cannot confirm the change. Reopen YouTube settings to check.'}
   finally{busy(false)}
