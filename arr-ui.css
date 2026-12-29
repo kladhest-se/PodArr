@@ -534,3 +534,38 @@ dialog.arrProfile fieldset .spread{margin-top:18px;flex-wrap:wrap;gap:6px}
 .ruleMap .winner{background:#20bca22b}
 .ruleMap .overlap{background:#edaa3133;box-shadow:inset 0 0 0 1px #edaa3199}
 .ruleMap strong{font-size:14px}
+
+[data-cards] button,.routeNode{overflow-wrap:anywhere;min-width:0}
+.routeInputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:12px}
+.routeInputs label{min-width:0;font-size:14px}
+.routeInputs select{display:block;width:100%;margin-top:7px;min-height:40px}
+.ruleMap{container-type:inline-size}
+.ruleMap summary{cursor:pointer;padding:14px 0;color:var(--arr-accent)}
+
+.routeTree{margin:24px 0;display:grid;gap:32px}
+.dependencyStage,.routeBranch{display:flex;position:relative;gap:28px;align-items:stretch}
+.routeNode{position:relative;flex:1;padding:14px;border:1px solid #536576;border-radius:10px;font-size:14px}
+.routeNode small{display:block;color:var(--arr-muted);margin-top:5px;font-size:13px}
+.routeNode.chosen{color:var(--arr-accent);background:#39cfd911;border-color:var(--arr-accent)}
+.routeNode+.routeNode:before{content:'→';position:absolute;right:100%;width:29px;text-align:center;top:calc(50% - 13px);font-size:19px}
+.routeFork{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:18px}
+.routeBranch{flex-direction:column;gap:18px}
+.routeBranch .routeNode+.routeNode:before{content:'↓';top:-21px;left:calc(50% - 14px);font-size:15px}
+.dependencyStage:not(:first-child):before,.routeBranch:before{content:'↓';position:absolute;top:-29px;color:var(--arr-accent);left:calc(50% - 8px);font-size:18px}
+.routeBranch:not(.active):before{color:var(--arr-muted)}
+.routeBranch:not(.active){border-left:1px dashed var(--arr-muted);padding-left:12px}
+.routeFork:has(.routeBranch:nth-child(2)){position:relative}
+.routeFork:has(.routeBranch:nth-child(2)):before{content:'';position:absolute;top:-15px;left:25%;right:25%;height:1px;background:var(--arr-muted)}
+.routeFork:has(.routeBranch:nth-child(2)) .routeBranch:before{top:-20px;font-size:14px}
+@container(max-width:710px){
+.dependencyStage{flex-direction:column}
+.dependencyStage .routeNode+.routeNode:before{content:'↓';top:-28px;left:calc(50% - 14px)}
+.routeFork:has(.routeBranch:nth-child(2)):before{display:none}
+.routeFork{gap:26px}
+}
+
+@container(min-width:711px){
+.routeTree .leftPath:before{left:calc(25% - 8px)}
+.routeTree .rightPath:before{left:calc(75% - 8px)}
+.routeFork:has(.routeBranch:nth-child(2)):after{content:'';position:absolute;left:50%;top:-32px;height:17px;border-left:1px solid var(--arr-muted)}
+}

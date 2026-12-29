@@ -435,6 +435,37 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		http.Error(w, "Cannot read BrokkrMedia queue", 503)
 		return
 	}
+	if c.Op == "routePreview" {
+		var folders, early, after []string
+		a.Lock()
+		for _, c := range a.channels {
+			base := c.Base
+			if c.Kind != "Video" {
+				continue
+			}
+			if base == "" && a.media != nil {
+				base = a.media.Name()
+			}
+			if filepath.IsAbs(base) {
+				folders = append(folders, filepath.Join(base, c.Folder))
+			}
+		}
+
+		var cfg connectionConfig
+		if b, err := os.ReadFile(filepath.Join(a.data, "connect.json")); err == nil && json.Unmarshal(b, &cfg) == nil {
+			if cfg.Plex != "" {
+				after = append(after, "Plex")
+			}
+			if cfg.Jellyfin != "" && cfg.JellyfinToken != "" {
+				after = append(after, "Jellyfin")
+			}
+		}
+
+		a.Unlock()
+		slices.Sort(folders)
+		json.NewEncoder(w).Encode(map[string]any{"Folders": slices.Compact(folders), "Download": early, "Import": after})
+		return
+	}
 	var items []arrItem
 	if c.Op == "scan" {
 		q.Lock()

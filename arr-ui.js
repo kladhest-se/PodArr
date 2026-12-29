@@ -1194,7 +1194,22 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  <div class="arrServers"><button type="button" data-profile><b></b><small></small></button></div>
  <p>Default for manual scans and rules without a profile override. Requires BrokkrMedia API v2.</p>
  <h3>Video conversion rules</h3>
- <div class="arrServers"><button type="button" data-rules><b>Manual only</b><small></small></button></div>
+ <p data-policy></p><div class="arrServers" data-cards></div>
+  <section class="ruleMap" data-map hidden>
+   <h3>Download dependency map</h3><div class="routeInputs">
+ <label>Video<select data-codec><option value="av1">AV1</option><option value="vp9">VP9</option><option value="h264">H.264</option><option value="hevc">HEVC</option><option value="other">Other</option></select></label>
+ <label>Height<select data-height><option>2160</option><option>1440</option><option>1080</option><option>720</option><option>480</option></select></label>
+ <label>Worker pool<select data-network><option>Available</option><option value="offline">Offline</option></select></label>
+   <label>Preview folder<select data-preview></select></label>
+   <label>Example source<select data-sample><option value="mp4">MP4 · correct video tag · AAC stereo</option><option value="mkv">MKV · AAC stereo</option><option value="opus">WebM / MKV · Opus</option></select></label>
+   </div><div data-tree class="routeTree" aria-live="polite"></div>
+ <p>Follow the highlighted path. Folders filter the existing destination. The worker is selected at runtime. Refresh requests depend on enabled connections and matching libraries.</p>
+ <strong data-warnings aria-live="polite"></strong>
+ <details><summary>Codec and resolution overlaps · available worker</summary><div style="overflow:auto"><table data-matrix aria-label="Winning rule and action by codec and height"></table></div>
+   <p>Each column starts a height range. # shows the winning rule. Amber cells have multiple matches. AAC means audio conversion with video copied.</p>
+   </details>
+   <p>Preview assumes standard 8-bit SDR video. File checks and size limits still apply.</p>
+  </section>
  <p>${pod?'Video podcasts only. Audio podcasts keep their own settings.':'Applies to new video downloads.'} The app checks files locally with ffprobe before requesting conversion.</p>`
  const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]')
   const add=rows.querySelector('.arrAdd')
@@ -1206,43 +1221,171 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  let serverCount=0
  add.onclick=()=>editor({},serverCount)
  let rules={},automatic=false,linked=false
- const trigger=host.querySelector('[data-rules]')
+
  const whenText={manual:'Manual only',available:'When a server is reachable',queue:'Always queue new videos'}
  const codecText={'':'All video codecs',modern:'AV1 or VP9',av1:'AV1',vp9:'VP9',h264:'H.264',hevc:'HEVC'}
  const mode=()=>!automatic?'manual':rules.AvailableOnly?'available':'queue'
- trigger.onclick=()=>{
-  const d=document.createElement('dialog')
-  d.className='arrConversions arrProfile'
-  d.setAttribute('aria-label','Video conversion rules')
-  d.innerHTML=`<div class="spread"><h2>Video conversion rules</h2><button aria-label="Close">×</button></div>
-  <p>${pod?'Applies to new video podcasts only. Audio podcasts are unaffected.':'Applies to new video downloads across all quality profiles.'} Manual scans use the full conversion profile.</p>
-  <label>When to convert<select data-when></select></label>
-  <p data-help></p>
-  <p>Rules run from top to bottom. The first matching folder, codec and height wins. Unmatched videos keep the original.</p>
-  <section class="ruleMap">
-   <h3>Rule map</h3>
-   <label>Preview folder<select data-preview></select></label>
-   <label>Example source<select data-sample><option value="mp4">MP4 · correct video tag · AAC stereo</option><option value="mkv">MKV · AAC stereo</option><option value="opus">WebM / MKV · Opus</option></select></label>
-   <div style="overflow:auto"><table data-matrix aria-label="Winning rule and action by codec and height"></table></div>
-   <p>Each column starts a height range. # shows the winning rule. Amber cells have multiple matches. AAC means audio conversion with video copied.</p>
-   <strong data-warnings aria-live="polite"></strong>
-   <p>Preview assumes an available worker and standard 8-bit SDR video. File checks and size limits still apply.</p>
-  </section>
-  <div data-list></div><button data-add-rule>＋ Add rule</button>
-  <p>Successful conversions replace the original. HDR and extra tracks are skipped.</p>
-  <p role="status"></p><div class="actions"><button data-cancel>Cancel</button><button class="primary" data-save-rules>Save rules</button></div>`
-  document.body.append(d)
-  const field=k=>d.querySelector('[data-'+k+']')
-  const when=field('when'),save=field('save-rules'),list=field('list'),addRule=field('add-rule')
-  for(const [k,v] of Object.entries(whenText))when.add(new Option(v,k))
-  when.value=mode()
-  function readRules(){
-   return [...list.children].map(row=>{
-    const get=k=>row.querySelector('[data-'+k+']')
-    return {Folder:get('folder').value.trim(),Preset:get('output').value,MinimumHeight:+get('minimum').value,Source:get('source').value,VideoOnly:get('encode').checked}
-   })
+ const field=k=>host.querySelector('[data-'+k+']')
+ const list=field('cards'),preview=field('preview'),sample=field('sample')
+ let entries=[],workers=[]
+ let deps={}
+ try{deps=await request({Op:'routePreview'})||{}}catch{deps.unavailable=true}
+ const folders=deps.Folders||[]
+ function showRules(servers){
+  workers=servers.filter(c=>!c.Disabled).map(c=>c.Name||c.Address)
+  entries=rules.Entries?.length?rules.Entries:automatic||rules.Source||rules.MinimumHeight||rules.VideoOnly?[rules]:[]
+  list.replaceChildren()
+  entries.forEach((r,i)=>{
+   const card=document.createElement('button')
+   card.type='button'
+   card.innerHTML='<b></b><small></small><span></span><small></small>'
+   card.children[0].textContent='#'+(i+1)+' · '+codecText[r.Source||'']
+   card.children[1].textContent=(r.MinimumHeight?r.MinimumHeight+'p and above':'Any resolution')+(r.VideoOnly?' · Video only':'')
+   card.children[2].textContent='→ '+labels[r.Preset||profile.Preset]
+   card.children[3].textContent=r.Folder||'All folders'
+   card.onclick=()=>editRule(i)
+   list.append(card)
+  })
+  const plus=document.createElement('button')
+  plus.type='button'
+  plus.className='arrAdd'
+  plus.innerHTML='<strong>＋</strong>Add rule'
+  plus.disabled=entries.length>=32
+  plus.onclick=()=>editRule(entries.length)
+  list.append(plus)
+  field('map').hidden=!entries.length
+  field('policy').textContent=whenText[mode()]+' · First matching rule wins. Edit any rule to change the mode for all downloads.'
+  if(entries.length)renderMap()
+ }
+ function drawRoute(matches,action){
+  const tree=field('tree')
+  tree.replaceChildren()
+  const manual=!automatic,offline=field('network').value==='offline',disabled=!workers.length
+  const i=matches[0],r=entries[i],p=r&&(presets[r.Preset]||profile)
+  const target=preview.value==='/'?'Original library folder':preview.value
+  const original=manual||disabled||i===undefined||action==='Keep'
+  const skip=offline&&rules.AvailableOnly
+  function node(parent,title,detail,active=true){
+   const el=document.createElement('div')
+   el.className='routeNode'+(active?' chosen':'')
+   el.innerHTML='<b></b><small></small>'
+   el.firstChild.textContent=title
+   el.lastChild.textContent=detail
+   parent.append(el)
   }
-  const cleanPath=value=>{
+  function stage(){
+   const row=document.createElement('div')
+   row.className='dependencyStage'
+   tree.append(row)
+   return row
+  }
+  const input=stage()
+  node(input,'Download',(codecText[field('codec').value]||'Other')+' · '+field('height').value+'p · '+sample.selectedOptions[0].text)
+  node(input,manual||disabled?'Destination':'Stage hidden file',target)
+  if(deps.Download?.length)node(input,'Download event','Request refresh · '+deps.Download.join(' + '))
+  if(!manual&&!disabled){
+   const check=stage()
+   node(check,'Analyze with ffprobe','Local scan · remote fallback')
+   node(check,!r?'No matching rule':'Rule #'+(i+1),!r?'Keep original':labels[p.Preset]+(matches.length>1?' · Earlier rule wins':''))
+  }
+  const fork=document.createElement('div')
+  fork.className='routeFork'
+  tree.append(fork)
+  function branch(active){
+   const row=document.createElement('div')
+   row.className='routeBranch'+(active?' active':'')
+   fork.append(row)
+   return (a,b)=>node(row,a,b,active)
+  }
+  if(original||rules.AvailableOnly){
+  const direct=branch(original||skip)
+  direct('Keep original',!original&&skip?'Server unreachable':!original?'If no server responds':r&&!manual&&!disabled?'No conversion required':'Direct import')
+  direct('Original format','Preserve video and audio')
+  }
+  if(!original){
+   const remote=branch(!skip)
+   remote('Remote worker',offline?'Unavailable':workers.join(' / '))
+   if(offline&&!skip)remote('Await retry','Staged file retained')
+   else{
+    remote(action==='AAC'?'Convert audio':action==='Remux'?'Remux':'Encode video','MP4 · '+codecText[p.Video]+' · AAC')
+    remote('Check result','File metadata and transfer integrity')
+   }
+  }
+  if(original||!offline||skip){
+   const finish=stage()
+   if(fork.childElementCount>1)finish.classList.add(skip?'leftPath':'rightPath')
+   node(finish,'Import file',target)
+   node(finish,'Save library record',original||skip?'Original file':'Converted MP4')
+   if(deps.Import?.length)node(finish,'Request library refresh',deps.Import.join(' + '))
+   else if(deps.unavailable)node(finish,'Refresh settings','Unavailable')
+  }
+
+ }
+ function editRule(index){
+  const fresh=index===entries.length
+  const r=entries[index]||{Source:'modern',VideoOnly:true}
+  const row=document.createElement('dialog')
+  row.className='arrConversions arrProfile'
+  row.innerHTML=`<h2>${fresh?'Add rule':'Edit rule #'+(index+1)}</h2>
+   <label>When to convert (all rules)<select data-when></select></label>
+   <p data-help></p>
+   <label>Priority<select data-order></select></label>
+   <label>Library folder (optional)<input data-folder list="ruleTargets" placeholder="All folders" type="text"></label>
+   <datalist id="ruleTargets"></datalist><small>Enter an absolute path on this NAS. Subfolders are included.</small>
+  <label>Source video codec<select data-source></select></label>
+  <label>Minimum video height<select data-minimum><option value="0">Any resolution</option><option>720</option><option>1080</option><option>1440</option><option>2160</option></select></label>
+  <label><input type="checkbox" data-encode> Only when the video needs re-encoding</label>
+  <small>Leave unchecked to allow audio-only fixes and container changes.</small>
+   <label>Output profile<select data-output></select></label>
+
+   <p>Converted files replace the original. HDR and extra tracks are skipped.</p>
+   <p role="status"></p><div class="actions"><button data-remove>Delete rule</button><button data-cancel>Cancel</button><button class="primary" data-save-rules>Save rule</button></div>`
+   const get=k=>row.querySelector('[data-'+k+']')
+   for(const [k,v] of Object.entries(codecText))get('source').add(new Option(v,k))
+   get('output').add(new Option('Default · '+labels[profile.Preset],''))
+   for(const [k,v] of Object.entries(presets))get('output').add(new Option(labels[k]+' · '+v.Video.toUpperCase()+' · AAC '+v.Bitrate,k))
+   get('output').value=r.Preset||''
+   for(const f of folders)row.querySelector('datalist').append(new Option(f,f))
+   get('folder').value=r.Folder||''
+   get('source').value=r.Source||''
+   get('minimum').value=r.MinimumHeight||0
+   get('encode').checked=!!r.VideoOnly
+
+   const when=get('when'),order=get('order')
+   for(const [k,v] of Object.entries(whenText))when.add(new Option(v,k))
+   when.value=mode()
+   when.onchange=()=>get('help').textContent=when.value==='manual'?'Rules are saved but inactive.':when.value==='available'?'Import the original if no server responds.':'Retry failed conversions from Activity → Queue.'
+   when.onchange()
+   for(let n=0;n<entries.length+Number(fresh);n++)order.add(new Option('#'+(n+1)+(n?'':' · First'),n))
+   order.value=index
+   get('cancel').onclick=()=>row.close()
+   row.onclose=()=>row.remove()
+   get('remove').hidden=fresh
+   get('remove').onclick=()=>commit(true)
+   get('save-rules').onclick=()=>commit(false)
+   async function commit(remove){
+    const status=row.querySelector('[role=status]')
+    const next=entries.slice()
+    if(!fresh)next.splice(index,1)
+    if(remove){
+     if(!await arrConfirm('Delete rule?','Later rules may now match these files.'))return
+    }else{
+     const Folder=get('folder').value.trim()
+     if(Folder&&!Folder.startsWith('/')){status.textContent='Folder paths must start with /.';return}
+     next.splice(+order.value,0,{Folder,Preset:get('output').value,Source:get('source').value,MinimumHeight:+get('minimum').value,VideoOnly:get('encode').checked})
+    }
+    const policy=remove?mode():when.value
+    const Auto=!!next.length&&policy!=='manual'
+    if(Auto&&!linked){status.textContent='Connect a worker first.';return}
+    if(Auto&&!automatic&&!await arrConfirm('Enable automatic conversion?','Converted MP4s replace the downloaded originals.'))return
+    get('save-rules').disabled=get('remove').disabled=true
+    if(await refresh({Op:'rules',Config:{Auto},Rules:{AvailableOnly:policy==='available',Entries:next}}))row.close()
+    else{status.textContent=note.textContent;get('save-rules').disabled=get('remove').disabled=false}
+   }
+   document.body.append(row)
+   row.showModal()
+ }
+  const cleanPath=(value="")=>{
    const parts=[]
    for(const part of value.split('/')){
     if(part==='..')parts.pop()
@@ -1250,18 +1393,20 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    }
    return '/'+parts.join('/')
   }
-  const preview=field('preview'),sample=field('sample')
+
   function renderMap(){
-   const entries=readRules()
+
    const paths=[...new Set(['/',...entries.map(r=>cleanPath(r.Folder))])]
-   const old=preview.value
-   preview.replaceChildren(...paths.map(p=>new Option(p==='/'?'Outside specific folders':p,p)))
-   preview.value=paths.includes(old)?old:paths[0]
+   const old=preview.value||folders.find(f=>entries[0].Folder&&f.startsWith(entries[0].Folder+'/'))||(!entries[0].Folder&&folders[0])
+   const choices=[...new Set([...paths,...folders])]
+   preview.replaceChildren(...choices.map(p=>new Option(p==='/'?'Outside specific folders':p,p)))
+   preview.value=choices.includes(old)?old:cleanPath(entries[0].Folder||'')
+   if(!paths.includes(preview.value))paths.push(preview.value)
    const table=field('matrix'),warnings=field('warnings')
    table.replaceChildren()
    warnings.replaceChildren()
    const headers=table.insertRow()
-   const heights=[1,720,1080,1440,2160]
+   const heights=[480,720,1080,1440,2160]
    for(const title of ['Codec','<720','720+','1080+','1440+','2160+']){
     const th=document.createElement('th')
     th.textContent=title
@@ -1286,10 +1431,15 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       for(const i of rest)blocked[i].add(first+1)
       if(path!==preview.value)continue
       cell.textContent='Keep'
-      if(first===undefined||when.value==='manual')continue
+      const selected=codec===field('codec').value&&height===+field('height').value
+      if(first===undefined||!automatic||!workers.length){
+       if(selected)drawRoute(matches,'Keep')
+       continue
+      }
       const rule=entries[first],p=presets[rule.Preset]||profile
       const copy=p.CopyCompatible&&codec===p.Video
       const action=!copy?codecText[p.Video]:rule.VideoOnly||sample.value==='mp4'?'Keep':sample.value==='mkv'?'Remux':'AAC'
+      if(selected)drawRoute(matches,action)
       cell.textContent='#'+(first+1)+' '+action
       cell.className=rest.length?'overlap':'winner'
       cell.title=labels[p.Preset]+' · Matching rules '+matches.map(i=>i+1).join(', ')
@@ -1304,78 +1454,8 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    })
    if(!warnings.children.length)warnings.textContent='No overlaps across folders.'
   }
-  preview.onchange=sample.onchange=renderMap
-  list.oninput=renderMap
-  function update(){
-   renderMap()
-   const rows=[...list.children]
-   rows.forEach((row,i)=>{
-    row.querySelector('legend').textContent='Rule '+(i+1)
-    row.querySelector('[data-up]').disabled=i===0
-    row.querySelector('[data-down]').disabled=i===rows.length-1
-    row.querySelector('[data-remove]').disabled=rows.length===1
-    row.disabled=when.value==='manual'
-   })
-   addRule.disabled=rows.length>=32||when.value==='manual'
-  }
-  function appendRule(r){
-   const row=document.createElement('fieldset')
-   row.innerHTML=`<legend></legend>
-   <label>Library folder (optional)<input data-folder placeholder="All folders" type="text"></label>
-   <small>Enter an absolute path on this NAS. Subfolders are included.</small>
-  <label>Source video codec<select data-source></select></label>
-  <label>Minimum video height<select data-minimum><option value="0">Any resolution</option><option>720</option><option>1080</option><option>1440</option><option>2160</option></select></label>
-  <label><input type="checkbox" data-encode> Only when the video needs re-encoding</label>
-  <small>Leave unchecked to allow audio-only fixes and container changes.</small>
-   <label>Output profile<select data-output></select></label>
-   <div class="spread"><button data-map>View map</button><button data-up>Move up</button><button data-down>Move down</button><button data-remove>Remove</button></div>`
-   const get=k=>row.querySelector('[data-'+k+']')
-   for(const [k,v] of Object.entries(codecText))get('source').add(new Option(v,k))
-   get('output').add(new Option('Default · '+labels[profile.Preset],''))
-   for(const [k,v] of Object.entries(presets))get('output').add(new Option(labels[k]+' · '+v.Video.toUpperCase()+' · AAC '+v.Bitrate,k))
-   get('output').value=r.Preset||''
-   get('folder').value=r.Folder||''
-   get('source').value=r.Source||''
-   get('minimum').value=r.MinimumHeight||0
-   get('encode').checked=!!r.VideoOnly
-   get('map').onclick=()=>{
-    preview.value=cleanPath(get('folder').value.trim())
-    renderMap()
-    field('matrix').closest('section').scrollIntoView()
-   }
-   get('up').onclick=()=>{row.previousElementSibling.before(row);update();row.scrollIntoView()}
-   get('down').onclick=()=>{row.nextElementSibling.after(row);update();row.scrollIntoView()}
-   get('remove').onclick=()=>{row.remove();update()}
-   list.append(row)
-   update()
-  }
-  for(const r of rules.Entries?.length?rules.Entries:[rules])appendRule(r)
-  addRule.onclick=()=>{appendRule({});list.lastElementChild.scrollIntoView()}
-  when.onchange=()=>{
-   const manual=when.value==='manual'
-   update()
-   save.disabled=!manual&&!linked
-   field('help').textContent=save.disabled?'Add a remote connection first.':manual?'Import downloads as they are. Start conversions from Activity → Queue.':when.value==='available'?'If no server responds, import the original. Busy servers can queue jobs.':'Keep matching downloads staged until conversion succeeds. Retry failed jobs from Activity → Queue.'
-  }
-  when.onchange()
-  d.querySelector('button').onclick=field('cancel').onclick=()=>d.close()
-  d.onclose=()=>d.remove()
-  save.onclick=async()=>{
-   save.disabled=true
-   const Auto=when.value!=='manual'
-   if(Auto&&!automatic&&!await arrConfirm('Enable automatic conversion?','Converted MP4s replace the downloaded originals.')){save.disabled=false;return}
-   const Entries=readRules()
-   if(Entries.some(r=>r.Folder&&!r.Folder.startsWith('/'))){
-    d.querySelector('[role=status]').textContent='Folder paths must start with /.'
-    save.disabled=false
-    return
-   }
-   const Rules={AvailableOnly:when.value==='available',Entries}
-   if(await refresh({Op:'rules',Config:{Auto},Rules}))d.close()
-   else{d.querySelector('[role=status]').textContent=note.textContent;save.disabled=false}
-  }
-  d.showModal()
- }
+  field('map').onchange=renderMap
+
  let version=0
  async function refresh(q={Op:'status'}){
   const n=++version
@@ -1390,8 +1470,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    serverCount=servers.length
    rows.replaceChildren(add)
    rules=x.Rules||{};automatic=!!x.Config.Auto;linked=x.Linked
-   trigger.querySelector('b').textContent=whenText[mode()]
-   trigger.querySelector('small').textContent=automatic?(rules.Entries?.length?rules.Entries:[rules]).map((r,i)=>(i+1)+'. '+codecText[r.Source||'']+(r.MinimumHeight?' ≥ '+r.MinimumHeight+'p':'')+' → '+labels[r.Preset||profile.Preset]).join(' · '):'Choose when and what to convert'
+   showRules(servers)
    for(const c of servers.sort((a,b)=>a.Priority-b.Priority)){
     const b=document.createElement('button')
     b.type='button'
