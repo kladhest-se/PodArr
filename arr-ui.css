@@ -709,6 +709,8 @@ body dialog.arrConfirm.updateDrawer[open]{padding:0;display:grid;grid-template-r
 .arrConfirm.updateDrawer>p{margin:0;padding:22px;overflow:auto}
 .arrConfirm.updateDrawer>div{padding:16px 22px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--arr-line)}
 
+:is(#nav,#sidebar) :is(.nested,.prefLinks):has(>.settingsGroup){flex:none;row-gap:26px;margin-left:16px;padding-block:12px}
+nav .settingsGroup{margin:0}
 nav .settingsGroup summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:9px 8px;font-size:13px;font-weight:600;list-style:none;border-radius:6px}
 nav .settingsGroup summary::-webkit-details-marker{display:none}
 nav .settingsGroup summary:after{content:'›';font-size:16px;line-height:1}

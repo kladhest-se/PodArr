@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"mime"
@@ -1247,7 +1248,12 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Arr-Version", "0.1-0091")
+	w.Header().Set("X-Arr-Version", "0.1-0092")
+	build := buildRef
+	if build == "" {
+		build = w.Header().Get("X-Arr-Version")
+	}
+	w.Header().Set("X-Arr-Build", build)
 	switch r.URL.Path {
 	case "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1258,7 +1264,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 				mode = "open"
 			}
 		}
-		fmt.Fprint(w, strings.Replace(string(page), "__ACCESS_MODE__", mode, 1))
+		fmt.Fprint(w, strings.Replace(strings.Replace(string(page), "__ARR_BUILD__", html.EscapeString(build), 1), "__ACCESS_MODE__", mode, 1))
 	case "/arr-ui.css", "/arr-ui.js", "/app.css", "/library.js", "/startup.js", "/desk.js", "/settings.js", "/enhance.js":
 		data, err := assets.ReadFile(strings.TrimPrefix(r.URL.Path, "/"))
 		if err != nil {

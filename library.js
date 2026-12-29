@@ -147,7 +147,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>Settings · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0088');return
+ updatePanel($('releasePanel'),'podarr',document.documentElement.dataset.arrBuild);return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
