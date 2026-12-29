@@ -1111,3 +1111,11 @@ body:not(.light) main>.bar{background:#192430;border-color:#2b3848}
 .discoverProgress.fetching::before{content:"";display:inline-block;width:1em;height:1em;margin-right:.65em;vertical-align:-.18em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;color:var(--accent,currentColor)}
 @media(prefers-reduced-motion:no-preference){.discoverProgress.fetching::before{animation:discoverSpin .85s linear infinite}}
 @keyframes discoverSpin{to{transform:rotate(360deg)}}
+
+dialog.podcastProfile[open]{width:min(620px,100vw);padding:clamp(18px,3vw,40px)}
+.podcastProfile form{display:flex;flex-direction:column;flex:1;min-height:0}
+.podcastProfile form label:not([hidden]){display:grid;gap:8px;margin:20px 0}
+.podcastProfile form label[hidden]{display:none}
+.podcastProfile form :is(input,select){width:100%;min-width:0}
+.podcastProfile form footer{justify-content:flex-end}
+.podcastProfile [role=alert]{color:var(--danger,#ffa7a7)}

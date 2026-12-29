@@ -107,10 +107,8 @@ function settingsContent(){
  field('EndHour','Stop starting downloads','Server time, 0–23.')+
  field('Staging','Separate temporary files','Use .podarr-staging on the destination share.')+'</details>'+
  field('Sidecars','Write JSON metadata','Save episode details and chapter or transcript links beside new files.'))+both(k=>field(k+'.Parallel','Parallel downloads','Maximum active transfers in this library.',[1,2,3,4,5,6].map(n=>[n,n]))+field(k+'.Monitor','Monitor by default','Select Future when adding a show. Turn off to default to manual downloads.')+field(k+'.Keep','Retention for new shows','Limited retention removes older managed downloads. Existing subscriptions keep their rules.',[0,5,10,25,50].map(n=>[n,n?'Keep latest '+n:'Keep all'])))
- case 'Quality':return group('Audio podcasts',
- field('Convert','Audio format','Keep the source file to avoid re-encoding. MP3 and M4A include episode tags.',[['','Original'],['mp3','MP3'],['m4a','M4A'],['aac','AAC']])+
- field('Bitrate','Bitrate','Applies only when converting audio.',[0,64,96,128,160,192,256,320].map(n=>[n,n?n+' kbps':'Default (160 kbps)'])))+
- group('Video podcasts',field('Height','Maximum resolution','YouTube and Vimeo prefer H.264 and AAC in MP4 for Plex and Apple TV. RSS feeds supply the original video.',arrUI.resolutions())+'<button type="button" data-pref-page="Remote Transcoding">Video conversion rules</button>')
+ case 'Quality':return group('New downloads',kinds.map(kind=>field(kind+'Profile','Default '+kind.toLowerCase()+' quality',kind==='Video'?'YouTube and Vimeo use the resolution limit. RSS feeds provide the original video.':'Original keeps the source audio. Choose a format to convert new downloads.',draft.Profiles.filter(p=>p.Kind===kind).map(p=>[p.Name,p.Name]))).join('')+'<button type="button" data-pref-page="Remote Transcoding">Video conversion rules</button>')+
+ group('Profiles','<div class="arrServers" id="qualityCards"></div>')
  case 'Services':return '<div class="arrServers" id="sourceCards"><button type="button" class="arrAdd" id="addService"><strong>＋</strong>Add service</button></div><p>Enabled services participate in All directories searches. Direct searches and pasted links remain available.</p>'+group('Discovery defaults',field('Country','Apple Podcasts region','Used for searches and charts.',options('country'))+field('Language','Feed language','Prefer matching directory results and keep shows with unknown language.',options('language')))
  case 'Automation':return group('Database',field('DailyBackup','Daily backup','Save one database snapshot per day while running. ')+field('BackupKeep','Daily backups to keep','0 keeps all. Only scheduled snapshots are rotated.'))+group('Automatic cleanup', '<p>These settings delete managed downloads across both libraries. Zero disables a limit. The newest files take priority.</p>'+field('ExpireDays','Days since download','Remove downloads older than this many days.')+field('ShowLimitMB','MiB per podcast','Files larger than the limit can be removed immediately.')+field('RemovePlayed','Remove played episodes','Includes episodes marked played manually.')+field('PlayedDays','Days to keep after playback','Requires Remove played episodes. Zero allows immediate cleanup. Other limits still apply.'))+group('Connections','<p>Configure Plex, Jellyfin, Discord, Telegram, ntfy and webhooks in connect.json in the data folder. For Plex, set Plex to the server URL, PlexSection to the library number as a string and PlexToken to the server token. For separate libraries use PlexAudioSection and PlexVideoSection with the base URL. A full refresh URL targets one section. Credentials stay on the server. Check History for failures.</p>')
  case 'Metadata':return group('Library display',field('EmbedArt','Embed cover artwork','Add show artwork to MP3 and M4A episodes. PodArr writes text tags independently of this setting.')+field('HideArt','Hide cover artwork')+field('HideDuration','Hide episode duration'))+
@@ -193,17 +191,13 @@ function settingsPage(){
  section=prev
  if(!box.children.length)box.textContent='No matching settings'
  }
- const conversion=$('pref-Convert')
- if(conversion){
- const updateBitrate=()=>{$('pref-Bitrate').closest('.setting').hidden=!conversion.value}
- conversion.addEventListener('input',updateBitrate)
- updateBitrate()
- }
+ if(section==='Quality')qualityCards()
  $('controls').oninput=e=>{
  const b=e.target,key=b.dataset.key
  if(!key)return
  const old=valueOfSetting(key)
  setValue(key,typeof old==='boolean'?b.checked:b.type==='number'||typeof old==='number'?Number(b.value):b.value)
+ if(section==='Quality')qualityCards()
  }
 
  for(const b of settingsHost.querySelectorAll('[data-names]'))b.onclick=()=>podcastNames(b.dataset.names)
@@ -405,4 +399,84 @@ function podServices(){
  }
  $('addService').hidden=!choices.length
  $('addService').onclick=()=>settingsPicker('Add service',choices)
+}
+
+function qualityCards(){
+ const grid=$('qualityCards')
+ grid.replaceChildren()
+ const card=(index,heading,detail)=>{
+  const button=document.createElement('button')
+  button.type='button'
+  button.onclick=()=>editPodcastProfile(index)
+  const title=document.createElement('b')
+  title.textContent=heading
+  button.append(title)
+  if(detail){
+   const small=document.createElement('small')
+   small.textContent=detail
+   button.append(small)
+   const profile=draft.Profiles[index]
+   if(profile.Name===draft[profile.Kind+'Profile']){
+    const tag=document.createElement('span')
+    tag.textContent='Default'
+    button.append(tag)
+   }
+  }else button.className='arrAdd'
+  grid.append(button)
+ }
+ draft.Profiles.forEach((p,i)=>card(i,p.Name,p.Kind==='Audio'?
+  (p.Convert?'Audio · '+p.Convert.toUpperCase()+' · '+(p.Bitrate||160)+' kbps':'Audio · Original'):
+  'Video · '+(p.Height?'Up to '+p.Height+'p':'Best available')))
+ card(draft.Profiles.length,'＋ Add profile')
+}
+
+function editPodcastProfile(index){
+ const current=draft.Profiles[index]
+ const d=document.createElement('dialog')
+ d.className='arrDrawer podcastProfile'
+ d.setAttribute('aria-label','Quality profile')
+ d.innerHTML=`<header class="spread"><h2>Quality profile</h2><button type="button" aria-label="Close">×</button></header>
+ <form><section>
+ <label>Name<input name="Name" maxlength="80" required></label>
+ <label>Output<select name="Kind"><option value="Video">Video podcast</option><option value="Audio">Audio podcast</option></select></label>
+ <label data-video>Maximum resolution<select name="Height"></select></label>
+ <label data-audio>Audio format<select name="Convert"><option value="">Original</option><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="aac">AAC</option></select></label>
+ <label data-rate>Bitrate<select name="Bitrate"></select></label>
+ <p role="alert"></p></section>
+ <footer><button type="button">Cancel</button><button type="submit" class="primary">Apply</button></footer></form>`
+ const form=d.querySelector('form'),f=form.elements
+ for(const [height,label] of arrUI.resolutions())f.Height.add(new Option(label,height))
+ for(const rate of [0,64,96,128,160,192,256,320])f.Bitrate.add(new Option(rate?rate+' kbps':'Default (160 kbps)',rate))
+ if(current)for(const key of ['Name','Kind','Height','Convert','Bitrate'])f[key].value=current[key]??(key==='Convert'?'':0)
+ // A default must keep its media type until another profile takes its place.
+ if(current&&draft[current.Kind+'Profile']===current.Name)f.Kind.disabled=true
+ function update(){
+  const audio=f.Kind.value==='Audio'
+  d.querySelector('[data-video]').hidden=audio
+  d.querySelector('[data-audio]').hidden=!audio
+  d.querySelector('[data-rate]').hidden=!audio||!f.Convert.value
+ }
+ form.onchange=update
+ update()
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const Name=f.Name.value.trim(),Kind=f.Kind.value
+  if(!Name||draft.Profiles.some((p,i)=>i!==index&&p.Name.toLowerCase()===Name.toLowerCase())){
+   form.querySelector('[role=alert]').textContent='Enter a unique profile name.'
+   f.Name.focus()
+   return
+  }
+  const audio=Kind==='Audio'
+  const next={Name,Kind,Convert:audio?f.Convert.value:'',Bitrate:audio?Number(f.Bitrate.value):0,Height:audio?0:Number(f.Height.value)}
+  if(current&&draft[current.Kind+'Profile']===current.Name)draft[current.Kind+'Profile']=Name
+  draft.Profiles[index]=next
+  setValue('Profiles',draft.Profiles)
+  d.close()
+  settingsPage()
+ }
+ for(const button of d.querySelectorAll('button[type=button]'))button.onclick=()=>d.close()
+ d.onclose=()=>d.remove()
+ document.body.append(d)
+ d.showModal()
+ f.Name.focus()
 }

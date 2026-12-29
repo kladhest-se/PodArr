@@ -19,7 +19,14 @@ type LibrarySettings struct {
 	Parallel, Keep             int
 	Monitor, Seasons           bool
 }
+type PodcastProfile struct {
+	Name, Kind, Convert string
+	Bitrate, Height     int
+}
+
 type Settings struct {
+	Profiles                                                   []PodcastProfile
+	AudioProfile, VideoProfile                                 string
 	YouTubeCache, YouTubeLookupGap, AppleCache, AppleLookupGap *int `json:",omitempty"`
 	YouTubeDelay                                               *int
 	SetPermissions, NoYouTube                                  bool
@@ -67,7 +74,7 @@ func (a *App) loadSettings() error {
 	if e == sql.ErrNoRows {
 		key, secret := indexKeys()
 		a.prefs.NoIndex = key == "" || secret == ""
-		return nil
+		return a.prefs.applyProfiles()
 	}
 	if e != nil {
 		return e
@@ -78,7 +85,7 @@ func (a *App) loadSettings() error {
 	if a.prefs.validLookups() {
 		a.prefs.applyLookups()
 	}
-	return nil
+	return a.prefs.applyProfiles()
 }
 func inside(base, path string) bool {
 	return path == base || strings.HasPrefix(path, base+string(os.PathSeparator))
@@ -316,7 +323,54 @@ func (s Settings) validate() error {
 	}
 	return nil
 }
+
+// Keep the existing download fields in sync with the two selected profiles.
+// Older installations have only those fields.
+func (s *Settings) applyProfiles() error {
+	if s.Profiles == nil && s.AudioProfile == "" && s.VideoProfile == "" {
+		s.AudioProfile, s.VideoProfile = "Audio podcasts", "Video podcasts"
+		s.Profiles = []PodcastProfile{
+			{Name: s.AudioProfile, Kind: "Audio", Convert: s.Convert, Bitrate: s.Bitrate},
+			{Name: s.VideoProfile, Kind: "Video", Height: s.Height},
+		}
+	}
+	seen := map[string]bool{}
+	audio, video := false, false
+	for _, p := range s.Profiles {
+		key := strings.ToLower(p.Name)
+		if strings.TrimSpace(p.Name) != p.Name || key == "" || len([]rune(key)) > 80 || seen[key] {
+			return errors.New("Choose unique profile names of up to 80 characters")
+		}
+		seen[key] = true
+		switch p.Kind {
+		case "Audio":
+			if p.Height != 0 || !slices.Contains([]string{"", "mp3", "aac", "m4a"}, p.Convert) || !slices.Contains([]int{0, 64, 96, 128, 160, 192, 256, 320}, p.Bitrate) {
+				return errors.New("Check the audio profile format and bitrate")
+			}
+			if p.Name == s.AudioProfile {
+				s.Convert, s.Bitrate, audio = p.Convert, p.Bitrate, true
+			}
+		case "Video":
+			if p.Convert != "" || p.Bitrate != 0 || !slices.Contains([]int{0, 360, 480, 720, 1080, 1440, 2160}, p.Height) {
+				return errors.New("Check the video profile resolution")
+			}
+			if p.Name == s.VideoProfile {
+				s.Height, video = p.Height, true
+			}
+		default:
+			return errors.New("Choose an audio or video profile")
+		}
+	}
+	if !audio || !video {
+		return errors.New("Select a default profile for both audio and video")
+	}
+	return nil
+}
+
 func (a *App) saveSettings(s Settings) error {
+	if err := s.applyProfiles(); err != nil {
+		return err
+	}
 	if e := s.validate(); e != nil {
 		return e
 	}

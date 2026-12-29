@@ -141,3 +141,29 @@ func TestSettingsAndPlacement(t *testing.T) {
 		}
 	}
 }
+
+func TestPodcastProfiles(t *testing.T) {
+	s := Settings{Height: 720, Convert: "m4a", Bitrate: 128}
+	if err := s.applyProfiles(); err != nil || len(s.Profiles) != 2 || s.Profiles[0].Convert != "m4a" || s.Profiles[0].Bitrate != 128 || s.Profiles[1].Height != 720 {
+		t.Fatal(err, s.Profiles)
+	}
+	s.Profiles = append(s.Profiles, PodcastProfile{Name: "HD", Kind: "Video", Height: 1080}, PodcastProfile{Name: "Speech", Kind: "Audio", Convert: "mp3", Bitrate: 96})
+	s.AudioProfile, s.VideoProfile = "Speech", "HD"
+	if err := s.applyProfiles(); err != nil || s.Height != 1080 || s.Bitrate != 96 || s.Convert != "mp3" {
+		t.Fatal(err)
+	}
+	s.VideoProfile = "Speech"
+	if s.applyProfiles() == nil {
+		t.Fatal("accepted wrong type")
+	}
+	s.VideoProfile = "HD"
+	s.Profiles[0].Name = "hd"
+	if s.applyProfiles() == nil {
+		t.Fatal("accepted duplicate")
+	}
+	s.Profiles[0].Name = "Original"
+	s.Profiles[1].Height = 111
+	if s.applyProfiles() == nil {
+		t.Fatal("accepted invalid non-default profile")
+	}
+}
