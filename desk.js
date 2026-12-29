@@ -648,6 +648,7 @@ const desk=(()=>{
    const pct=known?Math.min(100,items.reduce((s,x)=>s+x.done,0)*100/items.reduce((s,x)=>s+x.size,0)):0
    menu.classList.toggle('hubProgress',!!known);menu.style.setProperty('--hub-pct',pct+'%')
    if(known)menu.title='Queue · '+Math.floor(pct)+'%';else if(menu.title.startsWith('Queue ·'))menu.title='Queue'
+   arrUI.queueStatus(pod)
   })
   const speed=items.reduce((s,j)=>s+j.speed,0)
   if(!items.length)samples.length=0

@@ -594,3 +594,7 @@ dialog.arrTrace header h2{margin:0}
 .arrTraceLink:hover{text-decoration:underline}
 
 #arrReload{position:fixed;bottom:1rem;right:1rem;z-index:9999;background:#62dce6;color:#102332;padding:.7rem 1rem;border-radius:.6rem}
+
+nav button .conversionStatus{display:block;flex-basis:100%;margin-top:3px;font-size:12px;line-height:1.4;font-weight:500;color:var(--ui-accent,#54d7ec);white-space:normal;font-variant-numeric:tabular-nums}
+#sidebar>button[data-view="Queue"]:has(.conversionStatus){flex-wrap:wrap;row-gap:0}
+@media(min-width:761px){.slim nav button .conversionStatus{display:none}}

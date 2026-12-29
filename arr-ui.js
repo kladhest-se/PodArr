@@ -1220,6 +1220,57 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
  refresh()
 }
 
+// Keep conversion progress visible when the queue panel is closed.
+arrUI.queueStatus=(()=>{
+ let state={},started=false,revision=0
+ function paint(){
+  const menu=document.querySelector('nav [data-act="Queue"],nav [data-view="Queue"]')
+  if(!menu)return
+  const jobs=state.Jobs||[]
+  const j=jobs.find(x=>['Encoding','Checking','Receiving','Importing'].includes(x.State))||
+   jobs.find(x=>['Waiting','Queued'].includes(x.State))||jobs[0]
+  let line=menu.querySelector('.conversionStatus')
+  const base='Queue'+(menu.querySelector('b')?.textContent?' '+menu.querySelector('b').textContent:'')
+  if(!j){
+   if(line){line.remove();menu.title=base;menu.setAttribute('aria-label',base)}
+   return
+  }
+  const verify=verificationPercent(j),encoder=j.Stats?.Encoder
+  const device=!encoder?'':/vaapi|nvenc|qsv/i.test(encoder)?'GPU':encoder==='copy'?'Copy':'CPU'
+  let stage=j.State
+  if(verify!==null)stage='Verifying'
+  else if(stage==='Encoding')stage=['Transcoding',device].filter(Boolean).join(' · ')
+  else if(stage==='Checking'&&j.Op==='scan')stage='Analyzing'
+  else if(state.Paused&&['Waiting','Queued'].includes(stage))stage='Paused'
+  const pct=verify??(['Encoding','Receiving'].includes(j.State)?j.Percent:null)
+  const label=stage+(Number.isFinite(pct)?' · '+Math.floor(pct)+'%':'')+(jobs.length>1?' +'+(jobs.length-1):'')
+  if(!line){
+   line=document.createElement('span')
+   line.className='conversionStatus'
+   menu.append(line)
+  }
+  if(line.textContent!==label)line.textContent=label
+  menu.title=[base,j.Title,label].filter(Boolean).join(' · ')
+  menu.setAttribute('aria-label',menu.title)
+ }
+ async function refresh(pod){
+  const n=revision
+  if(!document.hidden&&!document.querySelector('.arrActivity')){
+   const q={Op:'activity'}
+   try{
+    const x=await api('transcoder',pod?{Transcoder:q}:q)
+    if(n===revision){state=x;paint()}
+   }catch{if(n===revision){state={};paint()}}
+  }
+  setTimeout(()=>refresh(pod),state.Jobs?.length?2500:10000)
+ }
+ return (pod,x)=>{
+  if(x){revision++;state=x}
+  paint()
+  if(!started){started=true;refresh(pod)}
+ }
+})()
+
 arrUI.conversions=async(host,pod,queue=false)=>{
  const labels={apple:'Apple ecosystem',universal:'Universal compatibility',compact:'Storage efficient',custom:'Custom'}
  if(!host||host.querySelector('[data-conversions]'))return
@@ -1254,6 +1305,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    try{
     const x=await request({Op,ID})
     if(!panel.isConnected||n!==seq)return
+    arrUI.queueStatus(pod,x)
     if(x.Linked&&!launch.isConnected)tools.prepend(launch)
     if(!x.Linked)launch.remove()
     const stages={Checking:'Checking compatibility',Queued:'Queued',Waiting:'Waiting',Encoding:'Transcoding',Receiving:'Receiving',Importing:'Importing',Failed:'Failed',Cancelled:'Cancelled'}
@@ -1308,6 +1360,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     if(!x.Linked&&!jobs.length)return
    }catch(e){
     if(n!==seq||!panel.isConnected)return
+    arrUI.queueStatus(pod,{})
     panel.hidden=false;note.textContent='Remote queue · '+e.message
    }
    timer=setTimeout(()=>{if(panel.isConnected)poll()},2000)
@@ -2009,7 +2062,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0078'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0079'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'
