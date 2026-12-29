@@ -2013,7 +2013,7 @@ async function applyPlayback(requests,pod){
 arrUI.youtubeAccess=function(host,pod){
  const panel=document.createElement('section')
  panel.className='youtubeAccess'
- panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Use a YouTube-only Netscape file (up to 1 MiB). Treat it like a password. The app stores it privately on the NAS. Only upload to a trusted server.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public test clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
+ panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Use a YouTube-only Netscape file (up to 1 MiB). Treat it like a password. The app stores it privately on the NAS. Only upload to a trusted server.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public clip. If unavailable, tries another clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
  host.querySelector('.spread').insertAdjacentElement('afterend',panel)
  const button=panel.querySelector('button'),status=panel.querySelector('[role=status]')
  panel.insertAdjacentHTML('beforeend','<input hidden type="file" accept=".txt,text/plain"><button type="button" data-import>Import cookie file</button> <button type="button" data-remove-session hidden>Remove session</button>')
@@ -2046,7 +2046,7 @@ arrUI.youtubeAccess=function(host,pod){
   status.textContent=test?'Checking video access…':'Checking session file…'
   try{
    const x=await api(test?'youtubeTest':'youtubeStatus',{})
-   status.textContent=[x.State,x.Until?'YouTube paused until '+new Date(x.Until).toLocaleTimeString():null,x.Message].filter(Boolean).join(' · ')
+   status.textContent=[x.State,x.Until?'YouTube paused until '+new Date(x.Until).toLocaleTimeString():null,x.Tested?'Tested '+x.Tested:null,x.Message].filter(Boolean).join(' · ')
    remove.hidden=!x.Configured
    panel.querySelector('code').textContent=x.Path
   }catch{status.textContent='Cannot check YouTube access.'}
@@ -2062,7 +2062,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0080'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0081'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'
