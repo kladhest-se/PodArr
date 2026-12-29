@@ -932,11 +932,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	q.Lock()
 	var decision *outputSpec
 	if e == nil && x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
-		decision, x.Detail = job.Profile.decide(*x.Media, job.libraryPath())
-		if decision != nil && job.AutoConvert && !job.Rules.allows(*x.Media, decision) {
-			decision = nil
-			x.Detail = "Outside automatic conversion rules · original retained"
-		}
+		decision, x.Detail = job.plan(*x.Media)
 		if job.Worker == "" {
 			x.Detail = "Local scan · " + x.Detail
 		} else {
@@ -1006,6 +1002,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 			x.Detail = e.Error()
 		}
 		if x.State == "Eligible" && decision != nil {
+			j.Profile = job.Profile
 			j.Output = decision
 			if job.AutoConvert {
 				j.Op = "convert"

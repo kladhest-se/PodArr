@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -458,7 +459,7 @@ func TestVideoRules(t *testing.T) {
 	rules := conversionRules{Source: "modern", MinimumHeight: 1440, VideoOnly: true, AvailableOnly: true}
 	w := httptest.NewRecorder()
 	app.arrAction(w, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "rules", Rules: rules, Config: arrConfig{Auto: true}})
-	if w.Code != 200 || app.arr.Rules != rules || app.arr.stagePath("x.mp4") == "" {
+	if w.Code != 200 || !reflect.DeepEqual(app.arr.Rules, rules) || app.arr.stagePath("x.mp4") == "" {
 		t.Fatal(w.Body.String())
 	}
 	if app.arr.stagePath("x.m4a") != "" {
@@ -497,5 +498,27 @@ func TestPodcastConversionScope(t *testing.T) {
 		if (len(got) == 1) != (kind == "Video") {
 			t.Fatal(kind, got)
 		}
+	}
+}
+
+func TestOrderedProfiles(t *testing.T) {
+	m := sourceMedia{Video: "av1", Width: 3840, Height: 2160, Duration: 60, Tracks: 1, PixelFormat: "yuv420p"}
+	j := arrJob{AutoConvert: true, Profile: conversionProfile{}.effective(), arrItem: arrItem{Base: "/library", Path: "Movies/v.mkv"}}
+	j.Rules.Entries = []videoRule{{Folder: "/library/Movie", Preset: "compact"}, {Source: "modern", MinimumHeight: 2160, Preset: "universal"}, {Source: "av1", Preset: "apple"}}
+	o, _ := j.plan(m)
+	if o == nil || o.Video.Codec != "h264" || j.Profile.Preset != "universal" {
+		t.Fatal(o)
+	}
+	m.Height = 1080
+	if o, _ = j.plan(m); o == nil || o.Video.Codec != "hevc" {
+		t.Fatal(o)
+	}
+	m.Video = "vp9"
+	if o, _ = j.plan(m); o != nil {
+		t.Fatal(o)
+	}
+	j.Rules.Entries[0].Preset = "unknown"
+	if j.Rules.valid() {
+		t.Fatal("invalid preset")
 	}
 }
