@@ -30,6 +30,7 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
+	Rules       conversionRules
 	Target      string `json:",omitempty"`
 	Output      *outputSpec
 	AutoConvert bool
@@ -56,12 +57,14 @@ type arrConfig struct {
 	Auto                  bool
 }
 type arrCommand struct {
+	Rules               conversionRules
 	Profile             conversionProfile
 	Certificate, Digest string
 	Op, ID              string
 	Config              arrConfig
 }
 type arrQueue struct {
+	Rules           conversionRules
 	Profile         conversionProfile
 	pending, origin string
 	deadline        time.Time
@@ -363,6 +366,9 @@ func (q *arrQueue) add(item arrItem, op string) {
 	}
 	job := arrJob{ID: rand.Text(), arrItem: item}
 	job.inspect(q.Profile, op == "convert")
+	if job.AutoConvert {
+		job.Rules = q.Rules
+	}
 	q.Jobs = append(q.Jobs, job)
 }
 func arrVideo(path string) bool {
@@ -377,7 +383,7 @@ func arrVideo(path string) bool {
 func (q *arrQueue) stagePath(target string) string {
 	q.Lock()
 	defer q.Unlock()
-	if !q.Config.Auto || q.Config.Pair == "" || !arrVideo(target) {
+	if !q.automaticEnabled() || !arrVideo(target) {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(target), ".arr-incoming-"+rand.Text()+filepath.Ext(target))
@@ -388,6 +394,7 @@ func (q *arrQueue) enqueueDownload(item arrItem, target string) {
 	defer q.Unlock()
 	j := arrJob{ID: rand.Text(), arrItem: item, Target: target}
 	j.inspect(q.Profile, true)
+	j.Rules = q.Rules
 	q.Jobs = append(q.Jobs, j)
 	if q.save() != nil {
 		q.Paused = true
@@ -405,7 +412,7 @@ func (j arrJob) libraryPath() string {
 func (a *App) arrNew(channel, episode string) {
 	q := &a.arr
 	q.Lock()
-	enabled := q.Config.Auto && q.Config.Pair != ""
+	enabled := q.automaticEnabled()
 	q.Unlock()
 	if !enabled {
 		return
@@ -413,7 +420,7 @@ func (a *App) arrNew(channel, episode string) {
 	items := a.arrItems(channel, episode)
 	q.Lock()
 	defer q.Unlock()
-	if q.Config.Auto && q.Config.Pair != "" {
+	if q.automaticEnabled() {
 		for _, item := range items {
 			q.add(item, "convert")
 		}
@@ -440,6 +447,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	q.Lock()
 	defer q.Unlock()
 	fail := func(s string) { http.Error(w, s, 400) }
+	previousRules := q.Rules
 	previousProfile := q.Profile
 	previous := q.Config
 	previousPool := slices.Clone(q.Pool)
@@ -536,6 +544,17 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 			return
 		}
 		q.Profile = c.Profile.effective()
+	case "rules":
+		if !c.Rules.valid() {
+			fail("Invalid video conversion rules")
+			return
+		}
+		if c.Config.Auto && q.Config.Pair == "" {
+			fail("Connect a worker first")
+			return
+		}
+		q.Rules = c.Rules
+		q.Config.Auto = c.Config.Auto
 	case "automatic":
 		if q.Config.Pair == "" {
 			fail("Connect a worker first")
@@ -707,6 +726,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 				if j.State == "Eligible" {
 					if j.Output == nil || j.Profile != q.Profile.effective() {
 						j.inspect(q.Profile, true)
+						j.Rules = conversionRules{}
 					} else {
 						j.Op = "convert"
 						j.State = "Queued"
@@ -749,6 +769,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	if c.Op != "capacity" && c.Op != "status" && c.Op != "test" && q.save() != nil {
 		q.Paused = true
 		q.Config = previous
+		q.Rules = previousRules
 		q.Profile = previousProfile
 		q.Pool = previousPool
 		fail("Cannot save queue")
@@ -773,7 +794,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 	for _, other := range q.Pool {
 		addresses = append(addresses, other.Address)
 	}
-	json.NewEncoder(w).Encode(map[string]any{"Profile": q.Profile.effective(), "Servers": servers, "Workers": addresses, "Capacity": statuses, "Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
+	json.NewEncoder(w).Encode(map[string]any{"Rules": q.Rules, "Profile": q.Profile.effective(), "Servers": servers, "Workers": addresses, "Capacity": statuses, "Config": cfg, "Linked": q.Config.Pair != "", "Jobs": q.Jobs, "Paused": q.Paused, "Note": note})
 }
 func (a *App) arrStep() { a.dispatch(false) }
 func (a *App) dispatch(async bool) bool {
@@ -869,7 +890,8 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	if x.Media == nil && ctx.Err() == nil {
 		// Waiting jobs retry the same server to retain their position in its queue.
 		index := -1
-		if len(pool) == 1 {
+		availableOnly := job.AutoConvert && job.Rules.AvailableOnly && job.State != "Waiting"
+		if len(pool) == 1 && !availableOnly {
 			index = 0
 		} else if job.State == "Waiting" {
 			for i, c := range pool {
@@ -886,6 +908,9 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 		}
 		if index < 0 {
 			x = arrResponse{State: "Waiting", Detail: "No reachable worker for this media root"}
+			if availableOnly {
+				x = arrResponse{State: "Skipped", Detail: "No reachable worker · original retained"}
+			}
 		} else if ctx.Err() == nil {
 			cfg = pool[index]
 			job.Worker = cfg.Address
@@ -908,6 +933,10 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	var decision *outputSpec
 	if e == nil && x.State == "Inspected" && job.Op == "scan" && x.Media != nil {
 		decision, x.Detail = job.Profile.decide(*x.Media, job.libraryPath())
+		if decision != nil && job.AutoConvert && !job.Rules.allows(*x.Media, decision) {
+			decision = nil
+			x.Detail = "Outside automatic conversion rules · original retained"
+		}
 		if job.Worker == "" {
 			x.Detail = "Local scan · " + x.Detail
 		} else {

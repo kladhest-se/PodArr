@@ -1193,11 +1193,11 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  <h3>Conversion profiles</h3>
  <div class="arrServers"><button type="button" data-profile><b></b><small></small></button></div>
  <p>Used for scans and new conversions on all workers. Requires BrokkrMedia API v2.</p>
- <div data-automatic hidden><h3>Automatic conversion</h3>
- <label><input type="checkbox"> Convert new video downloads automatically</label>
- <p>New downloads are checked locally with ffprobe against your conversion profile. Originals are removed after the verified MP4 is imported. HDR and extra tracks are skipped.</p></div>`
- const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]'),auto=host.querySelector('[data-automatic] input')
- const add=rows.querySelector('.arrAdd')
+ <h3>Video conversion rules</h3>
+ <div class="arrServers"><button type="button" data-rules><b>Manual only</b><small></small></button></div>
+ <p>${pod?'Video podcasts only. Audio podcasts keep their own settings.':'Applies to new video downloads.'} The app checks files locally with ffprobe before requesting conversion.</p>`
+ const rows=host.querySelector('[data-workers]'),note=host.querySelector('[role=status]')
+  const add=rows.querySelector('.arrAdd')
  const presets={}
  for(const [Preset,Video,Quality,Bitrate,AllowLarger] of [['apple','hevc',23,192,true],['universal','h264',20,192,true],['compact','hevc',28,128,false]])presets[Preset]={Preset,Video,Quality,Bitrate,AllowLarger,CopyCompatible:true}
  let profile=presets.apple
@@ -1205,11 +1205,50 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  profileButton.onclick=profileEditor
  let serverCount=0
  add.onclick=()=>editor({},serverCount)
- auto.onchange=async()=>{
-  if(auto.checked&&!await arrConfirm('Enable automatic conversion?','Verified MP4s replace new videos. Originals are removed after import.')){auto.checked=false;return}
-  auto.disabled=true
-  if(!await refresh({Op:'automatic',Config:{Auto:auto.checked}}))auto.checked=!auto.checked
-  auto.disabled=false
+ let rules={},automatic=false,linked=false
+ const trigger=host.querySelector('[data-rules]')
+ const whenText={manual:'Manual only',available:'When a server is reachable',queue:'Always queue new videos'}
+ const codecText={'':'All video codecs',modern:'AV1 or VP9',av1:'AV1',vp9:'VP9',h264:'H.264',hevc:'HEVC'}
+ const mode=()=>!automatic?'manual':rules.AvailableOnly?'available':'queue'
+ trigger.onclick=()=>{
+  const d=document.createElement('dialog')
+  d.className='arrConversions arrProfile'
+  d.setAttribute('aria-label','Video conversion rules')
+  d.innerHTML=`<div class="spread"><h2>Video conversion rules</h2><button aria-label="Close">×</button></div>
+  <p>${pod?'Applies to new video podcasts only. Audio podcasts are unaffected.':'Applies to new video downloads across all quality profiles.'} Manual scans use the full conversion profile.</p>
+  <label>When to convert<select data-when></select></label>
+  <p data-help></p>
+  <label>Source video codec<select data-source></select></label>
+  <label>Minimum video height<select data-minimum><option value="0">Any resolution</option><option>720</option><option>1080</option><option>1440</option><option>2160</option></select></label>
+  <label><input type="checkbox" data-encode> Only when the video needs re-encoding</label>
+  <small>Leave unchecked to allow audio-only fixes and container changes.</small>
+  <p>Output · ${labels[profile.Preset]} · MP4 · ${profile.Video==='hevc'?'HEVC':'H.264'} · AAC</p>
+  <p>Successful conversions replace the original. HDR and extra tracks are skipped.</p>
+  <p role="status"></p><div class="actions"><button data-cancel>Cancel</button><button class="primary" data-save-rules>Save rules</button></div>`
+  document.body.append(d)
+  const field=k=>d.querySelector('[data-'+k+']')
+  const when=field('when'),source=field('source'),min=field('minimum'),encode=field('encode'),save=field('save-rules')
+  for(const [k,v] of Object.entries(whenText))when.add(new Option(v,k))
+  for(const [k,v] of Object.entries(codecText))source.add(new Option(v,k))
+  when.value=mode();source.value=rules.Source||'';min.value=rules.MinimumHeight||0;encode.checked=!!rules.VideoOnly
+  when.onchange=()=>{
+   const manual=when.value==='manual'
+   for(const input of [source,min,encode])input.disabled=manual
+   save.disabled=!manual&&!linked
+   field('help').textContent=save.disabled?'Add a remote connection first.':manual?'Import downloads as they are. Start conversions from Activity → Queue.':when.value==='available'?'If no server responds, import the original. Busy servers can queue jobs.':'Keep matching downloads staged until conversion succeeds. Retry failed jobs from Activity → Queue.'
+  }
+  when.onchange()
+  d.querySelector('button').onclick=field('cancel').onclick=()=>d.close()
+  d.onclose=()=>d.remove()
+  save.onclick=async()=>{
+   save.disabled=true
+   const Auto=when.value!=='manual'
+   if(Auto&&!automatic&&!await arrConfirm('Enable automatic conversion?','Converted MP4s replace the downloaded originals.')){save.disabled=false;return}
+   const Rules={AvailableOnly:when.value==='available',MinimumHeight:+min.value,Source:source.value,VideoOnly:encode.checked}
+   if(await refresh({Op:'rules',Config:{Auto},Rules}))d.close()
+   else{d.querySelector('[role=status]').textContent=note.textContent;save.disabled=false}
+  }
+  d.showModal()
  }
  let version=0
  async function refresh(q={Op:'status'}){
@@ -1224,8 +1263,9 @@ arrUI.conversions=async(host,pod,queue=false)=>{
    const servers=x.Servers||[]
    serverCount=servers.length
    rows.replaceChildren(add)
-   auto.checked=x.Config.Auto
-   host.querySelector('[data-automatic]').hidden=!x.Linked
+   rules=x.Rules||{};automatic=!!x.Config.Auto;linked=x.Linked
+   trigger.querySelector('b').textContent=whenText[mode()]
+   trigger.querySelector('small').textContent=automatic?[codecText[rules.Source||''],rules.MinimumHeight?rules.MinimumHeight+'p and above':'Any resolution',rules.VideoOnly?'Video re-encoding only':'All profile changes'].join(' · '):'Choose when and what to convert'
    for(const c of servers.sort((a,b)=>a.Priority-b.Priority)){
     const b=document.createElement('button')
     b.type='button'

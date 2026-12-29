@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0063-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0064-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0063-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0064-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -84,3 +84,7 @@ Scan library checks compatibility without replacing files. Scan again after chan
 ## Remote jobs in Activity → Queue
 
 Enable automatic conversion in Settings → Remote Transcoding after testing the worker. New video downloads wait in a hidden file in the destination directory while the app checks them with local ffprobe (SynoCommunity FFmpeg 8). BrokkrMedia handles fallback inspection when local stream information is unavailable. The app imports the original when the profile skips conversion or installs the verified MP4 after conversion. If a staged job fails or is cancelled, use Retry or Import original. Scan & manage videos opens the library scan and conversion controls. Download pauses and conversion pauses remain independent.
+
+### Automatic conversion rules
+
+Open Settings → Quality → Video conversion rules. Manual leaves downloads alone. When reachable checks the enabled workers before submitting a matching job. A busy server can queue it. If none responds for that media root, the original is kept. Always queue retains the existing automatic workflow with retry for failures. Source codec, minimum height and video re-encoding filters apply to new automatic jobs only. Manual scans still evaluate the full output profile. Audio podcasts are excluded.

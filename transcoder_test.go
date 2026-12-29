@@ -255,11 +255,18 @@ func TestArrTLS(t *testing.T) {
 		app.arr.dir = t.TempDir()
 		app.arr.Config = cfg
 		app.arr.Config.Auto = true
+		app.arr.Rules.AvailableOnly = true
 		if err := os.Mkdir(filepath.Join(base, "Show"), 0755); err != nil {
 			t.Fatal(err)
 		}
 		input := f
-		for _, target := range []string{"Show/test.mkv", "Show/compatible.mp4", "Show/recovery.mp4"} {
+		for _, target := range []string{"Show/test.mkv", "Show/compatible.mp4", "Show/recovery.mp4", "Show/offline.mkv", "Show/filtered.mkv"} {
+			if target == "Show/offline.mkv" || target == "Show/filtered.mkv" {
+				input = f
+			}
+			if target == "Show/filtered.mkv" {
+				app.arr.Rules.Source = "modern"
+			}
 			stage := app.arr.stagePath(target)
 			if stage == "" {
 				t.Fatal("missing stage")
@@ -291,7 +298,13 @@ func TestArrTLS(t *testing.T) {
 					t.Fatal("unexpected remote scan", j)
 				}
 			}
-			if target == "Show/test.mkv" {
+			if target == "Show/offline.mkv" {
+				app.arrStep()
+				if !strings.Contains(j.Detail, "No reachable worker") {
+					t.Fatal("offline", j)
+				}
+				input = filepath.Join(base, target)
+			} else if target == "Show/test.mkv" {
 				if j.Op != "convert" || j.State != "Queued" {
 					t.Fatal("auto", j)
 				}
@@ -435,5 +448,54 @@ func TestLocalVideoAudio(t *testing.T) {
 	j.Size++
 	if localInspection(context.Background(), j) != nil {
 		t.Fatal("changed source accepted")
+	}
+}
+
+func TestVideoRules(t *testing.T) {
+	app := new(App)
+	app.arr.dir = t.TempDir()
+	app.arr.Config = arrConfig{Pair: "key", Address: "worker"}
+	rules := conversionRules{Source: "modern", MinimumHeight: 1440, VideoOnly: true, AvailableOnly: true}
+	w := httptest.NewRecorder()
+	app.arrAction(w, httptest.NewRequest("POST", "/", nil), arrCommand{Op: "rules", Rules: rules, Config: arrConfig{Auto: true}})
+	if w.Code != 200 || app.arr.Rules != rules || app.arr.stagePath("x.mp4") == "" {
+		t.Fatal(w.Body.String())
+	}
+	if app.arr.stagePath("x.m4a") != "" {
+		t.Fatal("audio staged")
+	}
+	app.arr.Config.Disabled = true
+	if app.arr.stagePath("x.mp4") != "" {
+		t.Fatal("disabled worker")
+	}
+	var o outputSpec
+	o.Video.Codec = "hevc"
+	for _, tc := range []struct {
+		codec  string
+		height int
+		want   bool
+	}{{"av1", 2160, true}, {"vp9", 1440, true}, {"av1", 1080, false}, {"h264", 2160, false}} {
+		if rules.allows(sourceMedia{Video: tc.codec, Height: tc.height}, &o) != tc.want {
+			t.Fatal(tc)
+		}
+	}
+	o.Video.Codec = "copy"
+	if rules.allows(sourceMedia{Video: "av1", Height: 2160}, &o) {
+		t.Fatal("copy")
+	}
+	if (conversionRules{Source: "invalid"}).valid() {
+		t.Fatal("invalid codec")
+	}
+}
+
+func TestPodcastConversionScope(t *testing.T) {
+	a, _ := reliabilityFixture(t)
+	for _, kind := range []string{"Audio", "Video"} {
+		a.channels[0].Kind = kind
+		a.channels[0].Episodes[0].File = "old/episode.mp4"
+		got := a.arrItems("", "")
+		if (len(got) == 1) != (kind == "Video") {
+			t.Fatal(kind, got)
+		}
 	}
 }
