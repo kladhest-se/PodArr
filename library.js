@@ -6,7 +6,24 @@ const active=v=>['Queued','Downloading'].includes(v.Status)
 const matches=s=>s.toLowerCase().includes($('search').value.trim().toLowerCase())
 const size=n=>!n?'':n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':n>=1073741824?(n/1073741824).toFixed(2)+' GiB':(n/1048576).toFixed(1)+' MiB'
 function notify(msg,kind='info'){$('notice').dataset.kind=kind;clearTimeout(timer);$('notice').textContent=msg;timer=setTimeout(()=>$('notice').textContent='',6000)}
+const metadataRequests=new Map()
 async function api(Action,data={}){
+ const id=Action==='refresh'&&data?.ID
+ if(id){
+  metadataRequests.set(id,(metadataRequests.get(id)||0)+1)
+  paintMetadata(id)
+ }
+ try{return await requestAPI(Action,data)}
+ finally{
+  if(id){
+   const left=metadataRequests.get(id)-1
+   if(left)metadataRequests.set(id,left)
+   else metadataRequests.delete(id)
+   paintMetadata(id)
+  }
+ }
+}
+async function requestAPI(Action,data={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({Action,...data})})
  if(r.status===401&&document.documentElement.dataset.accessMode==="protected")location.reload()
  if(!r.ok)throw Error(await r.text())
@@ -123,7 +140,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0082');return
+ updatePanel($('releasePanel'),'podarr','0.1-0083');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
@@ -133,7 +150,7 @@ function render(){
  let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button><button class="danger" data-do="remove">Remove…</button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
  let content=''
  if(current){
- html+=`<section class="hero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><small>${title} · ${esc(podcastSource(current))} · ${current.Episodes.length} episode${current.Episodes.length===1?'':'s'}</small><h1>${esc(current.Title)}</h1><button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button>${desk.playLink(current,true)}<button data-skip-times="${current.ID}">Intro &amp; outro</button><p>${esc([current.Author,current.Tags].filter(Boolean).join(" · "))}</p><p>${plain(current.Description).length>300?`</p><details class="description"><summary>About this podcast</summary><p>${desk.rich(current.Description)}</p></details><p>`:desk.rich(current.Description)}</p>${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details open class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>${showTools(current)}</section>`
+ html+=`<section class="hero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><small>${title} · ${esc(podcastSource(current))} · ${current.Episodes.length} episode${current.Episodes.length===1?'':'s'}</small><h1>${esc(current.Title)}</h1>${metadataSlot(current)}<button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button>${desk.playLink(current,true)}<button data-skip-times="${current.ID}">Intro &amp; outro</button><p>${esc([current.Author,current.Tags].filter(Boolean).join(" · "))}</p><p>${plain(current.Description).length>300?`</p><details class="description"><summary>About this podcast</summary><p>${desk.rich(current.Description)}</p></details><p>`:desk.rich(current.Description)}</p>${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details open class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>${showTools(current)}</section>`
  }
  if(isLibrary&&!current)return libraryPage()
  {
@@ -489,8 +506,19 @@ try{
  for(const k of Object.keys(sessionStorage))if(k.startsWith('podarr.scan.'))watchLibraryAdd(k.split('.').pop(),sessionStorage.getItem(k))
 }catch{}
 
+function metadataSlot(c){
+ return '<div data-metadata-id="'+esc(c.ID)+'">'+metadataIndicator(c)+'</div>'
+}
 function metadataIndicator(c){
- if(!c.InitialScan)return ''
- if(c.InitialScan==='failed')return '<span role="status" style="color:#ffada6">Refresh failed · Retry with Refresh</span>'
- return '<span role="status" style="display:flex;align-items:center;gap:6px;color:#58daed;font-size:13px"><progress style="width:28px;accent-color:currentColor"></progress>Refreshing metadata…</span>'
+ if(!metadataRequests.has(c.ID)){
+  if(!c.InitialScan)return ''
+  if(c.InitialScan==='failed')return '<span role="status" style="color:#ffada6">Refresh failed · Retry with Refresh</span>'
+ }
+ return '<span class="metadataBusy" role="status">Refreshing metadata…</span>'
+}
+function paintMetadata(id){
+ const c=library.find(x=>x.ID===id)
+ for(const slot of document.querySelectorAll('[data-metadata-id]')){
+  if(slot.dataset.metadataId===id)slot.innerHTML=c?metadataIndicator(c):''
+ }
 }

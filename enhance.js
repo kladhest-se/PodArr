@@ -664,7 +664,7 @@ $('main').addEventListener('contextmenu',e=>{
 })
 const tagNames=c=>(c.Tags||'').split(',').map(x=>x.trim()).filter(Boolean)
 function feedStatus(c){
- if(c.InitialScan)return metadataIndicator(c)
+ if(c.InitialScan)return ""
  const next=c.NextCheck?new Date(c.NextCheck*1000).toLocaleString():'Pending'
  return `<small class="feedStatus">Last successful check · ${c.Refreshed?new Date(c.Refreshed*1000).toLocaleString():'Unknown'} · Next · ${next}${c.RedirectHost?' · Redirected to '+esc(c.RedirectHost):''}${c.RefreshFailed?' · Refresh failed, check the source and retry':''}</small>`
 }
@@ -692,7 +692,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0082</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0083</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }
