@@ -242,56 +242,7 @@ func (a *App) next(kind string) (string, Episode) {
 	if switching.Load() || a.syncWorker.until.Load() > time.Now().Unix() || a.prefs.Pause || !a.prefs.inWindow(time.Now().Hour()) {
 		return "", Episode{}
 	}
-	limit := max(1, a.prefs.library(kind).Parallel)
-	youtubeBusy := false
-	hosts := map[string]int{}
-	inFlight := map[[2]string]bool{}
-	for _, ch := range a.channels {
-		for _, v := range ch.Episodes {
-			if v.Status == "Downloading" {
-				if v.URL != "" {
-					inFlight[[2]string{v.ID, v.URL}] = true
-				}
-				if v.Provider == "YouTube" {
-					youtubeBusy = true
-				}
-				hosts[sourceHost(v)]++
-			}
-		}
-	}
-	var best *Episode
-	var show *Channel
-	for i := range a.channels {
-		c := &a.channels[i]
-		if c.Kind != kind {
-			continue
-		}
-		for j := range c.Episodes {
-			v := &c.Episodes[j]
-			if v.Status == "Downloading" {
-				limit--
-				if limit <= 0 {
-					return "", Episode{}
-				}
-			}
-			if inFlight[[2]string{v.ID, v.URL}] {
-				continue
-			}
-			if v.Provider == "YouTube" && a.ytGate.paused() {
-				continue
-			}
-			if v.Provider == "YouTube" && youtubeDelay(a.prefs.YouTubeDelay) > 0 && (youtubeBusy || time.Now().Before(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)))) {
-				continue
-			}
-			if v.Status == "Queued" && videoToolError(v.Provider) != nil {
-				continue
-			}
-			if v.Status == "Queued" && v.RetryAt <= time.Now().Unix() && (a.prefs.PerHost == 0 || hosts[sourceHost(*v)] < a.prefs.PerHost) && (best == nil || v.Queued < best.Queued) {
-				best = v
-				show = c
-			}
-		}
-	}
+	show, best := a.pickEpisode(kind, false)
 	if best == nil {
 		return "", Episode{}
 	}
@@ -1098,14 +1049,23 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			Rate, Received, Size    int64
 		}
 		var list []transfer
+		wait := youtubeWait(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)), time.Now())
+		var next *Episode
+		if wait != "" {
+			next = a.nextYouTube()
+		}
 		for _, c := range a.channels {
-			for _, v := range c.Episodes {
+			for i, v := range c.Episodes {
 				if v.Status == "Downloading" || v.Status == "Queued" {
 					if v.Status == "Queued" && v.Provider == "YouTube" {
 						if a.ytGate.paused() {
 							v.Stage = ytWait
 						} else {
-							v.Stage = youtubeWait(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)), time.Now())
+							if wait != "" && next != &c.Episodes[i] {
+								v.Stage = "Waiting in line"
+							} else {
+								v.Stage = wait
+							}
 						}
 					}
 					list = append(list, transfer{c.ID, v.ID, v.Status, v.Stage, v.Rate, v.Received, v.Size})
@@ -1243,6 +1203,11 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 				ep.queue()
 			}
 		}
+	case "deleteDownload":
+		if err := a.deleteDownload(c, c.episode(q.Episode), q.Query); err != nil {
+			fail(err.Error())
+			return
+		}
 	case "download", "cancel":
 		v := c.episode(q.Episode)
 		if v == nil {
@@ -1285,7 +1250,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Arr-Version", "0.1-0083")
+	w.Header().Set("X-Arr-Version", "0.1-0084")
 	switch r.URL.Path {
 	case "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1507,4 +1472,73 @@ func main() {
 	fmt.Println("PodArr http://" + addr)
 	server := http.Server{Addr: addr, Handler: http.NewCrossOriginProtection().Handler(handler), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(server.ListenAndServe())
+}
+
+// Caller holds the library lock. Both workers share the YouTube delay.
+func (a *App) pickEpisode(kind string, preview bool) (*Channel, *Episode) {
+	limit := max(1, a.prefs.library(kind).Parallel)
+	youtubeBusy := false
+	hosts := map[string]int{}
+	inFlight := map[[2]string]bool{}
+	for _, ch := range a.channels {
+		for _, v := range ch.Episodes {
+			if v.Status == "Downloading" {
+				if v.URL != "" {
+					inFlight[[2]string{v.ID, v.URL}] = true
+				}
+				if v.Provider == "YouTube" {
+					youtubeBusy = true
+				}
+				hosts[sourceHost(v)]++
+			}
+		}
+	}
+	var best *Episode
+	var show *Channel
+	for i := range a.channels {
+		c := &a.channels[i]
+		if c.Kind != kind {
+			continue
+		}
+		for j := range c.Episodes {
+			v := &c.Episodes[j]
+			if v.Status == "Downloading" {
+				limit--
+				if limit <= 0 {
+					return nil, nil
+				}
+			}
+			if preview && v.Provider != "YouTube" {
+				continue
+			}
+			if inFlight[[2]string{v.ID, v.URL}] {
+				continue
+			}
+			if v.Provider == "YouTube" && a.ytGate.paused() {
+				continue
+			}
+			if v.Provider == "YouTube" && youtubeDelay(a.prefs.YouTubeDelay) > 0 && (youtubeBusy || !preview && time.Now().Before(a.youtubeLast.Add(youtubeDelay(a.prefs.YouTubeDelay)))) {
+				continue
+			}
+			if v.Status == "Queued" && videoToolError(v.Provider) != nil {
+				continue
+			}
+			if v.Status == "Queued" && v.RetryAt <= time.Now().Unix() && (a.prefs.PerHost == 0 || hosts[sourceHost(*v)] < a.prefs.PerHost) && (best == nil || v.Queued < best.Queued) {
+				best = v
+				show = c
+			}
+		}
+	}
+	return show, best
+}
+func (a *App) nextYouTube() *Episode {
+	if a.prefs.Pause || !a.prefs.inWindow(time.Now().Hour()) || a.ytGate.paused() {
+		return nil
+	}
+	_, audio := a.pickEpisode("Audio", true)
+	_, video := a.pickEpisode("Video", true)
+	if audio != nil && (video == nil || audio.Queued <= video.Queued) {
+		return audio
+	}
+	return video
 }

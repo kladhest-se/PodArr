@@ -518,9 +518,6 @@ const desk=(()=>{
   host.prepend(bar)
  }
  const updateDock=libraryDock({pod,read})
- root.addEventListener('click',e=>{
-  if(e.target.closest('[data-review]'))libraryReview({pod,source,tracks,drawer,read,write,played,position,artwork})
- })
  const hub=libraryHub({pod,root,drawer,source,tracks,read,write})
  function transition(){
   hub.schedule()
@@ -667,6 +664,7 @@ const desk=(()=>{
   if(!all.length)return '<p class="muted">No active downloads</p>'
   const bytes=all.reduce((a,j)=>a+j.done,0),max=all.reduce((a,j)=>a+j.size,0)
   const known=max>0&&all.every(j=>j.size>0)
+  if(view==='Queue'&&!known)return ''
   const pct=known?Math.min(100,100*bytes/max):0
   return `<div class="totalLine"><b>${all.length} in queue</b><progress aria-label="Combined progress" max="100" ${known?'value="'+pct+'"':''}></progress><span>${known?pct.toFixed(1)+'%':'Size pending'} · ${fmt(lastSpeed)}</span></div>${spark()}`
  }
@@ -790,7 +788,7 @@ const desk=(()=>{
  function details(id,items,kind,content){
   const files=tabs.get(id)==='files'
   const [sort,dir]=sorts.get(id)||['',1]
-  const table=`<div class="fileScroll"><table><thead><tr>${['File','Size','Quality'].map(x=>'<th><button data-sort="'+x+'">'+x+(sort===x?(dir===1?' ↑':' ↓'):'')+'</button></th>').join('')}</tr></thead><tbody>${items.filter(x=>x.Status==='Downloaded'&&(x.LocalPath||x.File)).map(x=>'<tr><td><span>'+esc(x.LocalPath||x.File)+'</span>'+copyButton('Copy path')+'</td><td>'+esc(size(x.Bytes||x.Size||0)||'—')+'</td><td>'+esc([x.Height?x.Height+'p':'',x.Technical||x.Type||x.Ext].filter(Boolean).join(' · ')||'—')+'</td></tr>').join('')||'<tr><td colspan="3">No downloaded files yet.</td></tr>'}</tbody></table></div>`
+  const table=`<div class="fileScroll"><table><thead><tr>${['File','Size','Quality'].map(x=>'<th><button data-sort="'+x+'">'+x+(sort===x?(dir===1?' ↑':' ↓'):'')+'</button></th>').join('')}</tr></thead><tbody>${items.filter(x=>x.Status==='Downloaded'&&(x.LocalPath||x.File)).map(x=>'<tr><td><span>'+esc(x.LocalPath||x.File)+'</span>'+copyButton('Copy path')+(x.Managed&&x.File?'<button class="danger" data-id="'+esc(id)+'" data-episode="'+esc(x.ID)+'" data-tool="deleteDownload">Delete download…</button>':'')+'</td><td>'+esc(size(x.Bytes||x.Size||0)||'—')+'</td><td>'+esc([x.Height?x.Height+'p':'',x.Technical||x.Type||x.Ext].filter(Boolean).join(' · ')||'—')+'</td></tr>').join('')||'<tr><td colspan="3">No downloaded files yet.</td></tr>'}</tbody></table></div>`
   return `<section data-item-view="${esc(id)}"><div class="itemTabs"><button data-tab="episodes" aria-pressed="${!files}">${kind}</button><button data-tab="files" aria-pressed="${files}">Files</button></div>${files?table:'<div class="sortLine" role="group" aria-label="Sort episodes"><span>Sort by</span>'+['Title','Date','Size','Status'].map(x=>'<button data-sort="'+x+'" aria-pressed="'+(sort===x)+'">'+x+(sort===x?(dir===1?' ↑':' ↓'):'')+'</button>').join('')+'</div>'+content()}</section>`
  }
  function sorted(id,items){

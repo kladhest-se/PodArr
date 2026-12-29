@@ -83,7 +83,7 @@ function customPage(all){
  return true
 }
 function showTools(c){
- return `${feedStatus(c)}<div class="actions episodeTools">${choose('Status',['All episodes','Downloaded','Downloading','Queued','Paused','Available','Missing','Failed','Expired','Unplayed','Played'])}${choose('Order',['Feed order','Newest','Oldest','Season'])}</div>`
+ return `<div class="actions episodeTools">${choose('Status',['All episodes','Downloaded','Downloading','Queued','Paused','Available','Missing','Failed','Expired','Unplayed','Played'])}${choose('Order',['Feed order','Newest','Oldest','Season'])}</div>`
 }
 function grouped(xs){
  const status=pref('Status','All episodes'),order=pref('Order')
@@ -169,6 +169,16 @@ $('main').addEventListener('click',async e=>{
  if(tool==='discoverPodcasts')return go('Discover')
  if(tool==='browseLibrary')return go('Library')
  if(tool==='menu')return showMenu(c)
+ if(tool==='podInfo')return $('podDetailsDrawer').showModal()
+ if(tool==='deleteDownload'){
+  const v=c.Episodes.find(x=>x.ID===Episode)
+  if(!v?.Managed||!v.File)return
+  if(!await arrConfirm('Delete download','Permanently delete “'+v.Title+'” from disk? The episode stays in your library.\n'+v.File))return
+  await api(tool,{ID,Episode,Query:v.File})
+  await load()
+  notify('Download deleted')
+  return
+ }
  if(tool==='enqueue'){enqueue(c,c.Episodes.find(v=>v.ID===Episode));displayLine();return}
  if(tool==='season')return seasonPicker(c,+b.dataset.seasonNumber)
  if(tool==='episode')return episodeInfo(c,c.Episodes.find(x=>x.ID===Episode))
@@ -305,7 +315,7 @@ function libraryPage(){
  </div></details>`
  const header=`<div class="bar catalogue libbar">
  <h2>${combined?'Library':view+' Podcasts'} <span class="muted">${shows.length}</span></h2>
- <div class="actions libraryActions">${bulkMode?control('bulkMode','Done'):items.length?add:''}<button type="button" data-review>Review</button></div>
+ <div class="actions libraryActions">${bulkMode?control('bulkMode','Done'):items.length?add:''}</div>
  <div class="actions viewOptions libraryControls">
  ${items.length?field('Sort',['Added','Title','Updated','Recently played','Most downloaded']):''}
  <details class="moreActions displayMenu"><summary>Display</summary><div>${field('Layout',layouts,'View')}${desk.posterControl()}${field('Theme',['Dark','Light','System'])}</div></details>
@@ -678,7 +688,7 @@ function statisticsPage(xs){
  const total=audio.bytes+video.bytes
  const rows=[['Podcasts','shows'],['Episodes','episodes'],['Downloaded','saved'],['Played','played']]
  const format=n=>n.toLocaleString()
- return `<div class="statsPage"><h3>Episodes last played</h3><p>${[1,7,30].map(n=>n+' day'+(n===1?'':'s')+' · '+xs.filter(x=>x.v.LastPlayed>Date.now()/1000-n*86400).length).join(' &nbsp; / &nbsp; ')}</p>
+ return `<div class="statsPage">${arrUI.insights(xs,true)}<h3>Episodes last played</h3><p>${[1,7,30].map(n=>n+' day'+(n===1?'':'s')+' · '+xs.filter(x=>x.v.LastPlayed>Date.now()/1000-n*86400).length).join(' &nbsp; / &nbsp; ')}</p>
  <section class="panel storageChart"><h2>Download storage</h2><strong>${size(total)||'0 B'}</strong>
  <div class="storageTrack" aria-hidden="true">${total?`<span style="width:${100*audio.bytes/total}%"></span>`:''}</div>
  <div class="storageKey"><span>Audio <b>${size(audio.bytes)||'0 B'}</b></span><span>Video <b>${size(video.bytes)||'0 B'}</b></span></div></section>
@@ -692,7 +702,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0083</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0084</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }
@@ -1108,4 +1118,4 @@ function seasonPicker(c,season){
  d.onclose=()=>d.remove();document.body.append(d);d.showModal()
 }
 
-function manageMenu(){return `<details class="moreActions"><summary aria-label="Manage podcast">•••</summary><div class="actions"><button data-cover-id="${selected}">Artwork</button>${control('recoverArt','Recover artwork')}${control('plan','Rename preview')+control('move','Move podcast')}${control('match','Match existing files')+control('feed','Private RSS')+control('revoke','Revoke RSS')}</div></details>`}
+function manageMenu(){return `<details class="moreActions"><summary aria-label="Manage podcast">•••</summary><div class="actions"><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button class="danger" data-do="remove">Remove podcast…</button><button data-cover-id="${selected}">Artwork</button>${control('recoverArt','Recover artwork')}${control('plan','Rename preview')+control('move','Move podcast')}${control('match','Match existing files')+control('feed','Private RSS')+control('revoke','Revoke RSS')}</div></details>`}

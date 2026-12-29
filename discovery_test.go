@@ -95,3 +95,47 @@ func TestDiscoverVideoWithoutProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteDownload(t *testing.T) {
+	for _, ext := range []string{"mp3", "mp4"} {
+		root, err := os.OpenRoot(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		a := App{media: root}
+		c := Channel{Folder: "show"}
+		if err = root.Mkdir("show", 0755); err != nil {
+			t.Fatal(err)
+		}
+		v := Episode{Status: "Downloaded", File: "show/a." + ext, Ext: ext, Size: 1, Position: 20}
+		if err = root.WriteFile(v.File, []byte("a"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := root.Stat(v.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := v.File
+		for _, m := range []int64{0, info.ModTime().UnixNano() - 1} {
+			v.Managed = m
+			if a.deleteDownload(&c, &v, name) == nil {
+				t.Fatal("deleted unverified file")
+			}
+		}
+		v.Managed = info.ModTime().UnixNano()
+		if a.deleteDownload(&c, &v, "other") == nil {
+			t.Fatal("stale confirmation")
+		}
+		if err = a.deleteDownload(&c, &v, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = root.Stat(name); !os.IsNotExist(err) || v.File != "" || v.Managed != 0 || !v.Skipped || v.Status != "Available" || v.Position != 20 {
+			t.Fatal(v, err)
+		}
+		v.queue()
+		if v.Skipped || v.Status != "Queued" {
+			t.Fatal(v)
+		}
+	}
+}

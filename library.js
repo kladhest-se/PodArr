@@ -86,7 +86,7 @@ $('search').oninput=()=>{
 function row(c,v){
  const facts=[episodeSource(c,v),v.Season&&v.Episode?'S'+v.Season+' E'+v.Episode:v.Season?'Season '+v.Season:v.Episode?'Episode '+v.Episode:'',v.Date,prefs?.HideDuration?'':v.Duration,(v.Status==='Downloaded'?v.File.split('.').pop():v.Ext).toUpperCase(),v.Status==='Downloading'?'':size(v.Size)].filter(Boolean).join(' · ')
  const action=v.Status==='Processing'?'':v.Status==='Downloaded'?'Play':v.Status==='Queued'?'Cancel':v.Status==='Downloading'?'Cancel':v.Status==='Paused'?'':v.Status==='Failed'?'Retry':'Download'
- return `<div class="row" draggable="${view==='Queue'&&v.Status==='Queued'}" data-id="${c.ID}"  data-episode="${v.ID}">${desk.rowArt(c,v,art(c,v))}<div class="grow">${selected?'':`<button class="link" data-do="open">${esc(c.Title)}</button>`}<button class="episodeTitle" data-tool="episode">${esc(v.Title)}</button>${v.Position&&v.PlayLength&&!v.Played?`<progress class="listenProgress" aria-label="Playback" max="${v.PlayLength}" value="${v.Position}"></progress>`:''}<small>${desk.tags(facts.split(' · '))} ${v.Played?' · Played':v.Position?' · Resume at '+elapsed(v.Position):''}</small>${v.Description?'<details><summary>Show notes</summary>'+desk.rich(v.Description)+'</details>':''}${view==='Queue'||v.Error?desk.tech(v,c):''}${v.RetryAt&&v.Status==='Queued'?'<small>Retry '+new Date(v.RetryAt*1000).toLocaleTimeString()+'</small>':''}${v.Error?'<small class="danger">'+esc(v.Error)+'</small><small>'+failureHint(v.Error)+'</small>':''}<div class="state ${v.Status}">${transferStatus(v)}</div></div><div class="episodeActions">${v.Status==='Downloaded'?arrUI.more(control('enqueue','Queue next')+control('played',v.Played?'Mark unplayed':'Mark played')):v.Status==='Queued'?control('pause','Pause')+arrUI.more(control('first','Move first')):v.Status==='Downloading'?control('pause','Pause'):v.Status==='Paused'?control('pause','Resume'):''}${action?`<button data-do="${action}">${action}</button>`:''}</div></div>`
+ return `<div class="row" draggable="${view==='Queue'&&v.Status==='Queued'}" data-id="${c.ID}"  data-episode="${v.ID}">${desk.rowArt(c,v,art(c,v))}<div class="grow">${selected?'':`<button class="link" data-do="open">${esc(c.Title)}</button>`}<button class="episodeTitle" data-tool="episode">${esc(v.Title)}</button>${v.Position&&v.PlayLength&&!v.Played?`<progress class="listenProgress" aria-label="Playback" max="${v.PlayLength}" value="${v.Position}"></progress>`:''}<small>${desk.tags(facts.split(' · '))} ${v.Played?' · Played':v.Position?' · Resume at '+elapsed(v.Position):''}</small>${view!=='Queue'&&v.Description?'<details><summary>Show notes</summary>'+desk.rich(v.Description)+'</details>':''}${view!=='Queue'&&v.Error?desk.tech(v,c):''}${v.RetryAt&&v.Status==='Queued'?'<small>Retry '+new Date(v.RetryAt*1000).toLocaleTimeString()+'</small>':''}${v.Error?'<small class="danger">'+esc(v.Error)+'</small><small>'+failureHint(v.Error)+'</small>':''}<div class="state ${v.Status}">${transferStatus(v)}</div></div><div class="episodeActions">${v.Status==='Downloaded'?arrUI.more(control('enqueue','Queue next')+control('played',v.Played?'Mark unplayed':'Mark played')+(v.Managed&&v.File?control('deleteDownload','Delete download…'):'')):v.Status==='Queued'?control('pause','Pause')+arrUI.more(control('first','Move first')):v.Status==='Downloading'?control('pause','Pause'):v.Status==='Paused'?control('pause','Resume'):''}${action?`<button data-do="${action}">${action}</button>`:''}</div></div>`
 }
 
 $('main').addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
@@ -140,17 +140,30 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0083');return
+ updatePanel($('releasePanel'),'podarr','0.1-0084');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
  if(customPage(all))return
  const isLibrary=['Audio','Video','Library'].includes(view)
  const title=view==='Library'?'Library':isLibrary?view+' Podcasts':view==='Downloads'?'Library':view
- let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="scan" title="Check local files without refreshing metadata">Scan files</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button><button class="danger" data-do="remove">Remove…</button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
+ let html=`<div class="bar${current?' showBar':''}">${current?`<button data-do="back">${icon("prev")} <span>${returnPage&&returnPage.view!==view?returnPage.view:title}</span></button><span class="crumb">/ ${esc(current.Title)}</span><div class="actions">${iconButton("prev","Previous podcast","prev")}${iconButton("next","Next podcast","next")}<button data-tool="rules">${icon("edit")} Edit</button><button data-do="refresh" aria-label="Refresh and scan" title="Refresh and scan">${icon("refresh")}<span> Refresh & scan</span></button>${manageMenu()}</div>`:`<h2>${title}</h2>${isLibrary?`<div class="actions"><button data-do="import">Import OPML</button><a href="/opml?kind=${view}" download>Export OPML</a><button class="primary" data-do="add">${icon("add")} Add podcast</button></div>`:''}`}</div>`
  let content=''
  if(current){
- html+=`<section class="hero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><small>${title} · ${esc(podcastSource(current))} · ${current.Episodes.length} episode${current.Episodes.length===1?'':'s'}</small><h1>${esc(current.Title)}</h1>${metadataSlot(current)}<button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button>${desk.playLink(current,true)}<button data-skip-times="${current.ID}">Intro &amp; outro</button><p>${esc([current.Author,current.Tags].filter(Boolean).join(" · "))}</p><p>${plain(current.Description).length>300?`</p><details class="description"><summary>About this podcast</summary><p>${desk.rich(current.Description)}</p></details><p>`:desk.rich(current.Description)}</p>${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details open class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>${showTools(current)}</section>`
+ html+=`<section class="hero podcastHero">${!prefs.HideArt&&(current.CustomArt||current.Art||current.DirectoryArt||current.Episodes[0]?.Provider==="YouTube")?`<img class="backdrop" alt="" src="/art?id=${current.ID}&rev=${artRevision(current)}">`:""}<div class="showCover">${art(current)}${coverage(current)}</div><div class="podSummary">
+ <small>${esc([podcastSource(current),current.Author!==current.Title&&current.Author,current.Tags].filter(Boolean).join(' · '))}</small>
+ <h1>${esc(current.Title)}</h1>${metadataSlot(current)}
+ <div class="actions">${desk.playLink(current,true)}<button data-tool="monitor">${current.Monitor?"Monitoring · "+esc(current.Policy||"Future"):"Set up monitoring"}</button><button data-tool="podInfo">Podcast details</button></div>
+ ${current.RefreshFailed?'<small class="danger">Refresh failed</small>':''}
+ </div></section>
+ <dialog id="podDetailsDrawer" class="arrTrace" aria-label="Podcast details">
+ <header><h2>Podcast details</h2><form method="dialog"><button aria-label="Close">×</button></form></header>
+ <strong>${esc(current.Title)}</strong>
+ <div class="podDescription">${desk.rich(current.Description||'')}</div>
+ ${current.Author?'<button data-publisher="'+esc(current.Author)+'">More by '+esc(current.Author)+'</button>':''}<details class="arrPath"><summary>Storage path</summary><p class="muted"><span>${esc([current.Base,current.Folder].filter(Boolean).join('/'))}</span>${desk.copyButton('Copy path')}</p></details><details class="hubManage"><summary>Retention &amp; downloads</summary><div class="actions"><button data-do="bulk">Download all missing</button><label>Keep <select id="keep">${[0,5,10,25,50].map(n=>`<option value="${n}" ${n===(current.Keep||0)?'selected':''}>${n?'latest '+n:'all downloads'}</option>`).join('')}</select></label></div></details>
+ <button data-skip-times="${current.ID}">Intro &amp; outro</button>
+ ${feedStatus(current)}</dialog>
+ ${showTools(current)}`
  }
  if(isLibrary&&!current)return libraryPage()
  {
@@ -172,7 +185,7 @@ function render(){
  $('main').innerHTML=html+(view==='Downloads'&&!current?libraryTabs():'')+'<div class="body">'+content+'</div>'
  if(view==='Queue')for(const row of $('main').querySelectorAll('.row[data-episode]')){
   const link=document.createElement('button')
-  link.type='button';link.className='arrTraceLink';link.textContent='View progress ›'
+  link.type='button';link.className='arrTraceLink';link.textContent='Details ›'
   link.onclick=e=>{e.stopPropagation();arrUI.jobProgress(true,row.dataset.id,row.dataset.episode)}
   row.querySelector('.grow')?.append(link)
   row.addEventListener('click',e=>{

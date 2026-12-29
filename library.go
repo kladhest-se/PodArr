@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/xml"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -107,4 +108,29 @@ func (a *App) cleanup(c *Channel, opts Settings, preview bool) []string {
 		}
 	}
 	return removed
+}
+
+// Only remove the managed copy that was shown in the confirmation.
+func (a *App) deleteDownload(c *Channel, v *Episode, expected string) error {
+	if v == nil || v.Status != "Downloaded" || v.Managed == 0 || v.File != expected || !filepath.IsLocal(v.File) || filepath.Clean(v.File) != v.File || !inside(v.folder(c), filepath.Dir(v.File)) {
+		return errors.New("Download unavailable or changed. Refresh the podcast and try again.")
+	}
+	root, err := a.channelRoot(c.Base)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(v.File)
+	if err != nil || !v.matches(info) {
+		return errors.New("File missing or changed. Scan files before deleting.")
+	}
+	if err = root.Remove(v.File); err != nil {
+		return err
+	}
+	v.relocateSidecar(root, v.File, "")
+	v.File, v.ManagedFolder, v.Conversion = "", "", ""
+	v.Managed, v.Received, v.Size = 0, 0, 0
+	v.Status, v.Skipped = "Available", true
+	a.event(v.Title, "Download deleted")
+	return nil
 }

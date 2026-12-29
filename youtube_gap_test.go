@@ -25,6 +25,13 @@ func TestYoutubeScheduler(t *testing.T) {
 	c.Episodes[0].queue()
 	c.Episodes[1].queue()
 	a.youtubeLast = time.Now().Add(-time.Second)
+	c.Episodes[1].Provider = "YouTube"
+	c.Episodes[0].Queued = 2
+	c.Episodes[1].Queued = 1
+	if a.nextYouTube() != &c.Episodes[1] {
+		t.Fatal("wrong cooldown item")
+	}
+	c.Episodes[1].Provider = ""
 	if _, ep := a.next(c.Kind); ep.ID != c.Episodes[1].ID || c.Episodes[0].Status != "Queued" {
 		t.Fatal("cooldown must only block YouTube")
 	}

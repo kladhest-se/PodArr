@@ -1116,6 +1116,14 @@ arrUI.jobProgress=function(pod,channel,episode,initial){
  request({Op:'routePreview'}).then(x=>{notifications=(x.Import||[]).join(', ')}).catch(()=>{})
  const item=()=>{const c=(pod?library:channels).find(c=>c.ID===channel);return (pod?c?.Episodes:c?.Videos)?.find(v=>v.ID===episode)}
  title.textContent=initial?.Title||item()?.Title||'Download'
+ const source=(pod?library:channels).find(c=>c.ID===channel),download=item()
+ if(source&&download){
+  const extra=document.createElement('div')
+  extra.className='jobExtra'
+  extra.innerHTML=desk.tech(download,source)
+  if(pod&&download.Description)extra.insertAdjacentHTML('beforeend','<details><summary>Show notes</summary>'+desk.rich(download.Description)+'</details>')
+  d.append(extra)
+ }
  d.querySelector('button').onclick=()=>d.close()
  d.onclose=()=>{clearTimeout(timer);d.remove()}
  document.body.append(d)
@@ -1249,7 +1257,8 @@ arrUI.queueStatus=(()=>{
    line.className='conversionStatus'
    menu.append(line)
   }
-  if(line.textContent!==label)line.textContent=label
+  const compact=label.replace('Transcoding · ','').replace(' · ',' ')
+  if(line.textContent!==compact)line.textContent=compact
   menu.title=[base,j.Title,label].filter(Boolean).join(' · ')
   menu.setAttribute('aria-label',menu.title)
  }
@@ -1280,6 +1289,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
  launch.onclick=openQueue
  if(queue){
   const body=host.closest('.body')||host
+  body.classList.add('queueView')
   const tools=host.querySelector('.hubQueue')||host
   const empty=body.querySelector('.empty')
   const panel=document.createElement('section')
@@ -1312,7 +1322,7 @@ arrUI.conversions=async(host,pod,queue=false)=>{
     const jobs=(x.Jobs||[]).filter(j=>stages[j.State]&&(!['Failed','Cancelled'].includes(j.State)||j.Target))
     panel.hidden=!jobs.length
     if(empty)empty.hidden=!!jobs.length
-    note.textContent=jobs.length?(x.Paused?'Conversions paused · ':'')+jobs.length+' video '+(jobs.length===1?'job':'jobs'):''
+    note.textContent=jobs.length?(x.Paused?'Conversions paused':'Video jobs')+' · '+jobs.length:''
     const names=new Map((x.Servers||[]).map(s=>[s.Address,s.Name]))
     const key=JSON.stringify([jobs,x.Paused,[...names]])
     if(last!==key){
@@ -1332,7 +1342,12 @@ arrUI.conversions=async(host,pod,queue=false)=>{
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
       const info=verify!==null?['Video and audio',j.VerifyStats?.Verifier,server]:[phase,server,j.Detail]
-      if(j.Target)info.push('Destination: '+(j.Op==='convert'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target))
+      const stats=verify!==null?j.VerifyStats:j.Stats
+      if(j.State==='Encoding'&&stats?.Speed>0){
+       info.push(stats.Speed.toFixed(2)+'×')
+       const left=Math.ceil((stats.Duration-stats.Position)/stats.Speed)
+       if(left>0)info.push((left>=60?Math.ceil(left/60)+' min':left+' s')+' left')
+      }
       el('small',info.filter(Boolean).join(' · '),main)
       if(['Encoding','Receiving'].includes(j.State)){
        status.append(' '+(verify??j.Percent)+'%')
@@ -2064,7 +2079,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0083'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0084'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'
@@ -2072,3 +2087,41 @@ document.addEventListener('visibilitychange',async()=>{
   document.body.append(button)
  }catch{}
 })
+
+// One timestamp per library item, grouped by local calendar day.
+arrUI.insights=function(items,pod){
+ const colors=['#46d4d7','#aa96ff','#ffbf70','#70a7fa','#ef829e','#90db99']
+ const groups=new Map(),days=new Map(),top=new Map()
+ const today=new Date()
+ for(let n=13;n>=0;n--){
+  const day=new Date(today.getFullYear(),today.getMonth(),today.getDate()-n)
+  days.set(day.toDateString(),0)
+ }
+ for(const {c,v} of items){
+  const key=pod?(v.Played?'Played':v.Position>0?'In progress':'Unplayed'):v.Status||'Unknown'
+  groups.set(key,(groups.get(key)||0)+1)
+  const stamp=pod?v.LastPlayed:v.Finished
+  if(stamp>0){
+   const day=new Date(stamp*1000).toDateString()
+   if(days.has(day))days.set(day,days.get(day)+1)
+  }
+  top.set(c,(top.get(c)||0)+1)
+ }
+ const entries=[...groups].sort((a,b)=>b[1]-a[1])
+ if(entries.length>6)entries.splice(5,Infinity,['Other',entries.slice(5).reduce((sum,x)=>sum+x[1],0)])
+ let offset=0
+ const arcs=entries.map(([,n],i)=>{
+  const fraction=n/items.length
+  const arc='<circle cx="60" cy="60" r="51" pathLength="1" stroke="'+colors[i]+'" stroke-dasharray="'+fraction+' 1" stroke-dashoffset="'+(-offset)+'"/>'
+  offset+=fraction
+  return arc
+ }).join('')
+ const legend=entries.map(([key,n],i)=>'<div><i style="background:'+colors[i]+'"></i>'+esc(key)+'<b>'+n.toLocaleString()+'</b></div>').join('')
+ const peak=Math.max(1,...days.values())
+ const bars=[...days].map(([day,n])=>'<div title="'+day+' · '+n+'" aria-label="'+day+' · '+n+'" role="img"><small>'+(n||'')+'</small><i style="height:'+Math.max(2,76*n/peak)+'px"></i></div>').join('')
+ const leaders=[...top].sort((a,b)=>b[1]-a[1]).slice(0,5)
+ const ranks=leaders.map(([c,n])=>'<div><span>'+esc(c.Title)+'</span><b>'+n.toLocaleString()+'</b><i style="width:'+100*n/leaders[0][1]+'%"></i></div>').join('')
+ return '<div class="insights"><section><h3>'+(pod?'Episode playback':'Video status')+'</h3><div class="mix"><div><svg aria-hidden="true" viewBox="0 0 120 120"><circle cx="60" cy="60" r="51" stroke="#8495aa30"/>'+arcs+'</svg><strong>'+items.length.toLocaleString()+'</strong></div><div>'+legend+'</div></div></section>'+
+ '<section><h3>'+(pod?'Episodes last played':'Downloads finished')+' · 14 days</h3><div class="dayBars">'+bars+'</div><div class="dayAxis"><small>'+new Date(days.keys().next().value).toLocaleDateString()+'</small><small>Today</small></div></section>'+
+ '<section><h3>'+(pod?'Most episodes':'Most videos')+'</h3><div class="rankBars">'+(ranks||'No items yet')+'</div></section></div>'
+}
