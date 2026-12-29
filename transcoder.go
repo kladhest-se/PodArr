@@ -30,6 +30,7 @@ type arrItem struct {
 	Size, Modified                      int64
 }
 type arrJob struct {
+	Attempt     string
 	Rules       conversionRules
 	Target      string `json:",omitempty"`
 	Output      *outputSpec
@@ -65,6 +66,7 @@ type arrCommand struct {
 	Config              arrConfig
 }
 type arrQueue struct {
+	Actions         []attemptAction
 	Rules           conversionRules
 	Profile         conversionProfile
 	pending, origin string
@@ -184,13 +186,16 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 
 	req.Header.Set("X-Transcode-Client", c.clientID())
+	if j.Op == "convert" && j.Attempt != "" {
+		req.Header.Set("X-Brokkr-Attempt", j.Attempt)
+	}
 	req.Header.Set("X-Arr-Client", c.clientID()) // Legacy worker
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	r, e := client.Do(req)
 	if e != nil {
 		var certErr *tls.CertificateVerificationError
-		if j.AutoConvert && ctx.Err() == nil && !errors.As(e, &certErr) {
+		if (j.AutoConvert || j.Attempt != "") && ctx.Err() == nil && !errors.As(e, &certErr) {
 			return localWait(), "", nil
 		}
 		return fail("Worker unreachable or certificate mismatch")
@@ -209,6 +214,9 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	for {
 		line, e := reader.ReadSlice('\n')
 		x = arrResponse{}
+		if e != nil && j.Attempt != "" && ctx.Err() == nil && r.Header.Get("X-Brokkr-Resume") == "1" {
+			return localWait(), "", nil
+		}
 		if e != nil || json.Unmarshal(line, &x) != nil {
 			return fail("Worker disconnected")
 		}
@@ -276,6 +284,10 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 		e = f.Sync()
 	}
 	ce := f.Close()
+	if e != nil && c.Finished == "" && ctx.Err() == nil && j.Attempt != "" && r.Header.Get("X-Brokkr-Resume") == "1" && (errors.Is(e, io.ErrUnexpectedEOF) || errors.Is(e, io.EOF)) {
+		root.Remove(tmp)
+		return localWait(), "", nil
+	}
 	if e != nil || ce != nil || hex.EncodeToString(h.Sum(nil)) != x.Digest {
 		root.Remove(tmp)
 		return fail("Transfer verification failed")
@@ -340,6 +352,7 @@ func (a *App) startConversionLoopLocked() {
 		for {
 			time.Sleep(time.Second)
 			q.Lock()
+			q.flushActions()
 			if q.Config.Pair == "" {
 				pending := false
 				for _, j := range q.Jobs {
@@ -552,6 +565,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 				break
 			}
 			j.State = "Complete"
+			q.release(j, "cancel")
 			j.Detail = "Imported original"
 			j.Percent = 100
 			j.Backup = filepath.Join(filepath.Dir(job.Path), ".arr-"+job.ID+".bak")
@@ -800,14 +814,17 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 				}
 				if j.State == "Queued" || j.State == "Waiting" || q.active[j.ID] != nil {
 					j.State = "Cancelled"
+					q.release(j, "cancel")
 					if q.active[j.ID] != nil {
 						q.active[j.ID]()
 					}
 				}
 			case "retry":
 				if (j.State == "Failed" || j.State == "Cancelled") && q.active[j.ID] == nil {
-					j.JobID = ""
-					j.Worker = ""
+					if j.Attempt == "" {
+						j.JobID = ""
+						j.Worker = ""
+					}
 					j.Percent = 0
 					j.VerificationSeen = false
 					j.Position = 0
@@ -837,6 +854,7 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		fail("Cannot save queue")
 		return
 	}
+	q.flushActions()
 	if c.Op == "save" {
 		a.startConversionLoopLocked()
 	}
@@ -930,8 +948,12 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 					j.VerificationSeen = true
 				}
 				j.Position = x.Position
-				if x.JobID != "" {
+				if x.JobID != "" && j.JobID != x.JobID {
 					j.JobID = x.JobID
+					// The persisted attempt already protects the gap before the first response.
+					if j.Attempt != "" {
+						q.save()
+					}
 				}
 				if x.Detail != "" {
 					j.Detail = x.Detail
@@ -955,9 +977,9 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 	if x.Media == nil && ctx.Err() == nil {
 		// Waiting jobs retry the same server to retain their position in its queue.
 		index := -1
-		if len(pool) == 1 && !job.AutoConvert {
+		if job.Attempt == "" && len(pool) == 1 && !job.AutoConvert {
 			index = 0
-		} else if job.State == "Waiting" {
+		} else if job.State == "Waiting" || job.Attempt != "" {
 			for i, c := range pool {
 				if c.Address == job.Worker {
 					index = i
@@ -965,7 +987,7 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 				}
 			}
 		}
-		if index < 0 {
+		if index < 0 && job.Attempt == "" {
 			job.Worker = ""
 			update(arrResponse{State: "Checking", Detail: "Checking worker capacity"})
 			index = routeWorker(pool, poolStatus(ctx, pool, job))
@@ -976,8 +998,15 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 			cfg = pool[index]
 			job.Worker = cfg.Address
 			update(arrResponse{State: "Checking", Detail: "Submitting to BrokkrMedia"})
-			x, tmp, e = cfg.call(ctx, job, update)
-			if x.State == "Waiting" && (x.Detail == "Queue full" || x.Detail == localWait().Detail && job.JobID == "") {
+			if job.Op == "convert" && job.Attempt == "" {
+				job.Attempt = rand.Text()
+			}
+			if job.Attempt != "" && !q.reserve(&job) {
+				e = errors.New("Cannot save conversion assignment")
+			} else {
+				x, tmp, e = cfg.call(ctx, job, update)
+			}
+			if x.State == "Waiting" && (x.Detail == "Queue full" || x.Detail == localWait().Detail && job.JobID == "" && job.Attempt == "") {
 				job.Worker = ""
 			}
 		}
@@ -1076,7 +1105,16 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 			}
 		}
 		j.State = x.State
+		if job.Worker == "" {
+			j.Attempt = ""
+		}
 		j.Worker = job.Worker
+		if x.State == "Complete" || x.State == "Skipped" {
+			q.release(j, "ack")
+		}
+		if x.State == "Cancelled" {
+			q.release(j, "cancel")
+		}
 		if x.State == "Waiting" {
 			j.retryAt = time.Now().Add(12 * time.Second)
 		}
@@ -1092,6 +1130,8 @@ func (a *App) runRemoteJob(ctx context.Context, job arrJob, pool []arrConfig) {
 
 	if q.save() != nil {
 		q.Paused = true
+	} else {
+		q.flushActions()
 	}
 	q.Unlock()
 

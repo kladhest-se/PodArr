@@ -361,6 +361,72 @@ func TestArrTLS(t *testing.T) {
 		}
 	}
 	job.Op = "convert"
+	if os.Getenv("RESUME_TEST") != "" {
+		for i, phase := range []string{"Encoding", "Verifying", "Receiving"} {
+			t.Run("reconnect "+phase, func(t *testing.T) {
+				c := cfg
+				if phase == "Verifying" {
+					c.Finished = finished
+				}
+				j := job
+				j.Worker = c.Address
+				j.Attempt = strings.Repeat(string(rune('A'+i)), 26)
+				j.State = "Checking"
+				dir := t.TempDir()
+				app := new(App)
+				app.arr.dir = dir
+				app.arr.Config = c
+				app.arr.Jobs = []arrJob{j}
+				if !app.arr.reserve(&j) {
+					t.Fatal("reserve")
+				}
+				sub, drop := context.WithCancel(ctx)
+				defer drop()
+				var id string
+				_, partial, _ := c.call(sub, j, func(p arrResponse) {
+					if id == "" && (p.State == phase || phase == "Verifying" && strings.HasPrefix(p.Detail, "Verifying video")) {
+						id = p.JobID
+						drop()
+					}
+				})
+				if partial != "" {
+					os.Remove(filepath.Join(base, partial))
+				}
+				if id == "" {
+					t.Fatal("phase missing", phase)
+				}
+				// No source path remains for a second encode. Only reattachment can succeed.
+				if err := os.Rename(f, f+".away"); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Rename(f+".away", f)
+				restored := new(App)
+				restored.arr.loop = true
+				restored.startArr(dir)
+				saved := restored.arr.Jobs[0]
+				if saved.State != "Queued" || saved.Attempt != j.Attempt || saved.Worker != c.Address {
+					t.Fatal("lost worker binding")
+				}
+				for n := 0; n < 2; n++ {
+					res, file, err := c.call(ctx, saved, func(arrResponse) {})
+					if err != nil || res.State != "Ready" || res.JobID != id || file == "" {
+						t.Fatal("replay", res, err)
+					}
+					os.Remove(filepath.Join(base, file))
+					if n == 1 && res.File != "" {
+						os.Remove(filepath.Join(finished, res.File))
+					}
+				}
+				if !c.controlAttempt(attemptAction{Token: j.Attempt, Action: "ack"}) {
+					t.Fatal("ack")
+				}
+				res, _, _ := c.call(ctx, saved, func(arrResponse) {})
+				if res.State != "Failed" {
+					t.Fatal("output survived acknowledgement", res)
+				}
+			})
+		}
+	}
 	x, tmp, e := cfg.call(ctx, job, func(arrResponse) {})
 	if e != nil || x.State != "Ready" {
 		t.Fatal(e, x)

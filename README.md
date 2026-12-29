@@ -27,12 +27,12 @@ go test ./...
 sh build-spk.sh
 ```
 
-The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0074-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
+The script checks DSM shell scripts, cross-compiles PodArr for Linux AMD64, runs `synology/build.py` and verifies the SHA-256 checksum. Find the unsigned `PodArr-0.1-0075-broadwellnk.spk`, its `.sha256` file and the standalone Linux binary in `dist/`.
 
 To verify the package again after copying it, keep the checksum beside it and run the following from the repository root.
 
 ```sh
-(cd dist && shasum -a 256 -c PodArr-0.1-0074-broadwellnk.spk.sha256)
+(cd dist && shasum -a 256 -c PodArr-0.1-0075-broadwellnk.spk.sha256)
 ```
 
 Fresh DSM installs offer a username (default `admin`), password and confirmation. Leaving both password fields blank gives anyone with network access full administrative access. Upgrades skip the account screen and keep your sign-in settings.
@@ -106,3 +106,8 @@ Enable automatic conversion in Settings → Remote Transcoding after testing the
 ### Automatic conversion rules
 
 Open Settings → Quality → Video conversion rules. Manual leaves downloads alone. When reachable checks the enabled workers before submitting a matching job. A busy server can queue it. If none responds for that media root, the original is kept. Always queue retains the existing automatic workflow with retry for failures. Source codec, minimum height and video re-encoding filters apply to new automatic jobs only. Manual scans still evaluate the full output profile. Audio podcasts are excluded.
+
+
+### Restarting during a remote conversion
+
+With a reconnect-capable BrokkrMedia worker, new conversions survive an app restart. The app reconnects to the assigned worker, including during verification. An interrupted transfer starts again from the verified output. Cancel explicitly stops the remote attempt. Keep the worker running until delivery and import finish. Update the worker first while idle, then update the app.
