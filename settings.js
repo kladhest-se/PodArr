@@ -1,6 +1,33 @@
 let prefs, draft, section='',dirty=false,previewTimer,previewID=0
-const podGroups=[["Library", [["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Services", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"], ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]], ["Downloads & automation", [["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"], ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"], ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]], ["Application", [["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"], ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"], ["Remote Transcoding", "Remote transcoder connections and priorities", "M3 4h18v6H3z M3 14h18v6H3z M6 7h3 M6 17h3"], ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"], ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]]]
-const sections=podGroups.flatMap(g=>g[1].map(row=>row[0]))
+const podGroups=[
+ ["Application",[["General", "Application preferences and maintenance", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"],
+  ["Appearance", "Start page and display preferences", "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0"],
+  ["Security", "API keys and access controls", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"]]],
+ ["Media library",[["Media Management", "Root folders, imports and naming", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"],
+  ["Metadata", "Artwork and episode information", "M9 9h12v12H9zM6 15H3V3h12v3"]]],
+ ["Downloads",[["Downloads", "Download limits and file handling", "M3 13l3-9h12l3 9v7H3z M3 13h18M6 17h1m3 0h1"],
+  ["Quality", "Audio format, bitrate and video resolution", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"],
+  ["Automation", "Feed checks, cleanup and backups", "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"]]],
+ ["Integrations",[["Services", "Podcast directories and search services", "M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2"],
+  ["Connections", "Plex, Jellyfin and notifications", "M8 7q-5 5 0 10M16 7q5 5 0 10M5 4q-8 8 0 16M19 4q8 8 0 16M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4"],
+  ["Remote Transcoding", "Remote transcoder connections and priorities", "M3 4h18v6H3z M3 14h18v6H3z M6 7h3 M6 17h3"]]],
+ ['System',[['Status','Health, maintenance and backups','M4 4h16v13H4zM2 20h20'],['Updates','Versions and release channels','M12 3v12M7 10l5 5 5-5M3 15v6h18v-6']]]
+]
+const sections=podGroups.filter(([title])=>title!=='System').flatMap(g=>g[1].map(row=>row[0]))
+function openPreference(name){
+ if(name==='Status'||name==='Updates')return navigate(name==='Status'?'System':'Updates')
+ section=name
+ if(view!=='Settings')return navigate('Settings')
+ settingsPage();$('main').scrollTop=0
+}
+function markPreference(name){
+ for(const b of document.querySelectorAll('nav .settingsGroup button')){
+  const active=b.dataset.section===name
+  b.classList.toggle('active',active)
+  if(active){b.setAttribute('aria-current','page');b.parentElement.open=true}
+  else b.removeAttribute('aria-current')
+ }
+}
 const kinds=['Audio','Video']
 function applyPrefs(){
  $('instance').textContent=document.title=prefs.Name
@@ -125,12 +152,12 @@ function updateConnectionStatus(){
  if(state)api('linkState').then(x=>{state.innerHTML=['Plex','Jellyfin','API'].map(k=>`<span data-ok="${x[k]}">● ${k} · ${x[k]?'Configured':'Not configured'}</span>`).join('')+['Plex','Plex audio','Plex video','Jellyfin','Discord','Webhook','ntfy','Telegram'].map(desk.stamp).join('')}).catch(()=>state.textContent='Connection status unavailable')
 }
 function settingsPage(){
- document.querySelectorAll('nav .prefLinks button').forEach(b=>b.classList.toggle('active',b.textContent===section))
- const cards=()=>podGroups.map(([title,items])=>`<h3>${title}</h3>`+items.map(([name,desc,path])=>`<button data-pref-page="${name}"><b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${name}</b><small>${desc}</small></button>`).join('')).join('')
+ markPreference(section)
+ const cards=()=>podGroups.map(([title,items])=>`<section class="settingCluster"><h3>${title}</h3>`+items.map(([name,desc,path])=>`<button data-pref-page="${name}"><b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${name}</b><small>${desc}</small></button>`).join('')+'</section>').join('')
  $('main').innerHTML=`<div class="bar"><h2>Settings${section?' · '+section:''}</h2><input id="findSetting" type="search" aria-label="Search settings" placeholder="Search settings"><div class="actions">${section?'<button id="allPrefs">All settings</button>':''}<button type="button" data-guide>Setup guide</button><button type="button" id="toggleAdvanced">${pref('Advanced')==='yes'?'Hide':'Show'} advanced</button><small id="saveStatus"  role="status">${dirty?'Unsaved changes':''}</small><button id="discard" ${(section&&!['Connections','Remote Transcoding'].includes(section))||dirty?'':'hidden'}>Discard</button><button class="primary" id="savePrefs" ${dirty?'':'disabled'} ${(section&&!['Connections','Remote Transcoding'].includes(section))||dirty?'':'hidden'}>Save changes</button></div></div><div id="settingHits"></div><div id="controls" class="${section?'body workspace':'settingsList'}">${section?settingsContent():cards()}</div>`
  function openSection(name){section=name;settingsPage();$('main').scrollTop=0}
  if($('allPrefs'))$('allPrefs').onclick=()=>openSection('')
- $('controls').querySelectorAll('[data-pref-page]').forEach(b=>b.onclick=()=>openSection(b.dataset.prefPage))
+ $('controls').querySelectorAll('[data-pref-page]').forEach(b=>b.onclick=()=>openPreference(b.dataset.prefPage))
  updateConnectionStatus()
  if(section==='Remote Transcoding')arrUI.conversions($('controls'),true)
  if(section==='Connections')podConnections($('controls'))
@@ -176,6 +203,11 @@ function settingsPage(){
  const query=e.target.value.toLowerCase().trim(),box=$('settingHits')
  box.replaceChildren();if(!section)$('controls').hidden=!!query
  if(!query)return
+ for(const [title,items] of podGroups)for(const [name,desc] of items){
+  if(!(title+' '+name+' '+desc).toLowerCase().includes(query))continue
+  const btn=document.createElement('button')
+  btn.textContent=title+' · '+name;btn.onclick=()=>openPreference(name);box.append(btn)
+ }
  const prev=section
  for(const name of sections){
  section=name

@@ -22,7 +22,7 @@ function navLink(name){
 nav.innerHTML=`<button id="fold" aria-label="Toggle sidebar"></button>
  <small>Media</small>${['Home','Discover','Library','Calendar','Statistics','Wanted'].map(navLink).join('')}
  <small>Activity</small>${['Queue','History'].map(navLink).join('')}
- <hr>${navLink('Settings')}${navLink('System')}`
+ <hr>${navLink('Settings')}`
 if(document.documentElement.dataset.accessMode==='protected'){
  const logout=document.createElement('button')
  logout.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg> Sign out'
@@ -65,7 +65,7 @@ function customPage(all){
  case 'System':html=systemPage();break
  case 'History':html='<div id="diagnostics" class="eventLog"><p role="status">Loading history…</p></div>';break
  }
- $('main').innerHTML=`<div class="bar"><h2>${view==='Listen'?'Library':view}</h2></div>${view==='Listen'?libraryTabs():''}<div class="body">${html}</div>`
+ $('main').innerHTML=`<div class="bar"><h2>${view==='Listen'?'Library':view==='System'?'Settings · Status':view}</h2></div>${view==='Listen'?libraryTabs():''}<div class="body">${html}</div>`
  if(view==='Home'){
   const queue=document.createElement('button')
   queue.textContent='Open queue';queue.onclick=()=>go('Queue')
@@ -720,7 +720,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0087</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0088</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }

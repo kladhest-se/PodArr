@@ -117,7 +117,7 @@ function render(){
   }
   parentLibrary.after(links)
  }
- const currentPage=inLibrary?(kinds.includes(category)?category:'Library'):view==='Updates'?'System':view
+ const currentPage=inLibrary?(kinds.includes(category)?category:'Library'):['Updates','System'].includes(view)?'Settings':view
  document.querySelectorAll('nav button[data-view]').forEach(b=>{
  const active=b.dataset.view===currentPage
  b.classList.toggle('active',active)
@@ -125,22 +125,29 @@ function render(){
  else b.removeAttribute('aria-current')
  })
  $('search').hidden=view==='Settings'
- for(const key of ['System','Settings']){
- const parent=document.querySelector('nav [data-view="'+key+'"]')
- if(!parent)continue
- const open=view===key||key==='System'&&view==='Updates'
- parent.setAttribute('aria-expanded',open)
- if(!open)continue
- const links=document.createElement('div');links.className='prefLinks';parent.after(links)
- for(const name of key==='Settings'?sections:['Status','Updates']){
- const b=document.createElement('button');b.textContent=name;links.append(b);if(key==='Settings')b.dataset.section=name
- b.onclick=e=>{e.stopPropagation();closeMenu();if(key==='Settings'){section=name;settingsPage();$('main').scrollTop=0}else navigate(name==='Status'?'System':'Updates')}
- b.classList.toggle('active',key==='System'&&(view===name||view==='System'&&name==='Status'))
- }
+ const settingsLink=document.querySelector('nav [data-view="Settings"]')
+ if(settingsLink){
+  settingsLink.setAttribute('aria-expanded',currentPage==='Settings')
+  if(currentPage==='Settings'){
+   const links=document.createElement('div')
+   links.className='prefLinks';settingsLink.after(links)
+   for(const [title,items] of podGroups){
+    const group=document.createElement('details')
+    group.className='settingsGroup';group.name='preferences'
+    const summary=document.createElement('summary')
+    summary.textContent=title;group.append(summary);links.append(group)
+    for(const [name] of items){
+     const b=document.createElement('button')
+     b.textContent=name;b.dataset.section=name;group.append(b)
+     b.onclick=e=>{e.stopPropagation();closeMenu();openPreference(name)}
+    }
+   }
+   markPreference(view==='System'?'Status':view==='Updates'?'Updates':section)
+  }
  }
  if(view==='Updates'){
- $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0087');return
+ $('main').innerHTML='<div class="bar"><h2>Settings · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
+ updatePanel($('releasePanel'),'podarr','0.1-0088');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
