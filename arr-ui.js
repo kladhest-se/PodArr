@@ -2014,10 +2014,10 @@ arrUI.youtubeAccess=function(host,pod){
  const panel=document.createElement('section')
  panel.className='youtubeAccess'
  panel.innerHTML='<h3>YouTube access</h3><p role="status"></p><code></code><p>Use a YouTube-only Netscape file (up to 1 MiB). Treat it like a password. The app stores it privately on the NAS. Only upload to a trusted server.</p><button type="button">Test access &amp; resume</button><p>Checks the last blocked video or a public test clip. A successful test releases paused YouTube downloads. Retry older failures from History.</p>'
- host.querySelector('h2').insertAdjacentElement('afterend',panel)
+ host.querySelector('.spread').insertAdjacentElement('afterend',panel)
  const button=panel.querySelector('button'),status=panel.querySelector('[role=status]')
- panel.insertAdjacentHTML('beforeend','<input hidden type="file" accept=".txt,text/plain"><button type="button" data-import>Import cookie file</button> <button type="button" data-remove hidden>Remove session</button>')
- const picker=panel.querySelector('input'),add=panel.querySelector('[data-import]'),remove=panel.querySelector('[data-remove]')
+ panel.insertAdjacentHTML('beforeend','<input hidden type="file" accept=".txt,text/plain"><button type="button" data-import>Import cookie file</button> <button type="button" data-remove-session hidden>Remove session</button>')
+ const picker=panel.querySelector('input'),add=panel.querySelector('[data-import]'),remove=panel.querySelector('[data-remove-session]')
  function busy(value){button.disabled=add.disabled=remove.disabled=value}
  add.onclick=()=>picker.click()
  picker.onchange=()=>{const file=picker.files[0];picker.value='';if(file)change(file)}
@@ -2062,7 +2062,7 @@ document.addEventListener('visibilitychange',async()=>{
  try{
   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store'})
   const version=response.headers.get('X-Arr-Version')
-  if(!response.ok||!version||version==='0.1-0079'||document.getElementById('arrReload'))return
+  if(!response.ok||!version||version==='0.1-0080'||document.getElementById('arrReload'))return
   const button=document.createElement('button')
   button.id='arrReload'
   button.textContent='Updated to '+version+' · Reload'

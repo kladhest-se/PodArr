@@ -155,6 +155,39 @@ func ytAttach(cmd *exec.Cmd, dir, raw string) (func(), error) {
 	return clean, nil
 }
 
+// Only return fixed messages. Downloader output can include private session data.
+func ytTestFailure(ctx context.Context, err error) string {
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return "Access test interrupted or timed out. Check NAS connectivity."
+	case errors.Is(err, exec.ErrNotFound), errors.Is(err, os.ErrNotExist):
+		return "PodArr cannot find yt-dlp. Check the installed tools under System."
+	case errors.Is(err, os.ErrPermission):
+		return "PodArr lacks permission to run yt-dlp."
+	case errors.Is(err, ytInvalid):
+		return "Could not prepare a private copy of the YouTube session."
+	case errors.As(err, &exit):
+		s := strings.ToLower(string(exit.Stderr))
+		switch {
+		case strings.Contains(s, "429"):
+			return "YouTube rate limited this request. Wait before retrying."
+		case strings.Contains(s, "sign in"), strings.Contains(s, "cookies are no longer valid"):
+			return "YouTube requested sign-in. Check the session and access to the test video."
+		case strings.Contains(s, "private video"), strings.Contains(s, "video unavailable"):
+			return "The test video is private or unavailable."
+		case strings.Contains(s, "javascript runtime"), strings.Contains(s, "challenge solving failed"):
+			return "YouTube challenge failed. Check yt-dlp and Deno under System."
+		case strings.Contains(s, "timed out"), strings.Contains(s, "name resolution"), strings.Contains(s, "certificate verify failed"):
+			return "Connection failed. Check NAS networking, DNS and system time."
+		case strings.Contains(s, "403"):
+			return "YouTube denied access (HTTP 403). Check yt-dlp and the session."
+		}
+		return "Access test failed (yt-dlp exit " + strconv.Itoa(exit.ExitCode()) + "). Check yt-dlp and Deno under System."
+	}
+	return "Could not start the YouTube access test. Check yt-dlp under System."
+}
+
 func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string]any {
 	data, err := ytSession(dir)
 	state := "No session file · public access"
@@ -192,12 +225,12 @@ func (y *ytAccess) status(ctx context.Context, dir string, test bool) map[string
 	cleanup, e := ytAttach(cmd, dir, raw)
 	if e == nil {
 		defer cleanup()
-		e = cmd.Run()
+		_, e = cmd.Output()
 	}
 	y.Lock()
 	y.testing = false
 	if e != nil {
-		result["Message"] = "Access test failed. Check yt-dlp and the YouTube session."
+		result["Message"] = ytTestFailure(ctx, e)
 		return result
 	}
 	if !prior.Equal(y.Until) {

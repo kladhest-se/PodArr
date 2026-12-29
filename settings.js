@@ -383,7 +383,7 @@ function podServices(){
  for(const input of inputs)setValue(input.dataset.timing,input.valueAsNumber)
  }
  setValue('AddedServices',{...draft.AddedServices,[key]:include})
- setValue(key,!include||!d.querySelector('input').checked)
+ setValue(key,!include||!d.querySelector('input[type="checkbox"]').checked)
  d.close();settingsPage()
  }
  d.querySelector('[data-apply]').onclick=()=>apply(true)
