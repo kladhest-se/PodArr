@@ -566,6 +566,13 @@ func (a *App) arrAction(w http.ResponseWriter, req *http.Request, c arrCommand) 
 		}
 		var jobs []arrJob
 		for _, j := range q.Jobs {
+			if c.ID != "" && c.ID == j.ID {
+				jobs = append(jobs, j)
+				break
+			}
+			if c.ID != "" {
+				continue
+			}
 			switch j.State {
 			case "Complete", "Eligible", "Skipped":
 				continue

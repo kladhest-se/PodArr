@@ -571,3 +571,23 @@ dialog.arrProfile fieldset .spread{margin-top:18px;flex-wrap:wrap;gap:6px}
 }
 
 .youtubeAccess{padding:14px;border:1px solid var(--arr-line);border-radius:12px;margin:12px 0}.youtubeAccess code{overflow-wrap:anywhere;white-space:normal}.youtubeAccess p{font-size:14px;color:var(--arr-muted)}
+
+dialog.arrTrace{background:var(--surface,#192432);color:inherit;width:min(92vw,540px);max-height:88dvh;overflow:auto;padding:22px;border:1px solid #435365;border-radius:16px;overflow-wrap:anywhere}
+.arrTrace::backdrop{background:#020a14aa}
+dialog.arrTrace>header{display:flex;align-items:center;justify-content:space-between;position:static;background:none;padding:0;margin:0 0 16px;height:auto;border:none}
+dialog.arrTrace header h2{margin:0}
+.arrTrace p,.arrTrace li[data-phase=now]{color:var(--accent,#58d7e9)}
+.arrTrace ol{padding:0;margin:16px 0;list-style:none}
+.arrTrace li{display:flex;gap:14px;position:relative;padding:0 0 18px;line-height:28px;color:#99a9b9}
+.arrTrace li>div{flex:1;min-width:0}
+.arrTrace li b{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid;border-radius:50%;font-size:13px}
+.arrTrace li:not(:last-child):before{content:'';position:absolute;left:14px;top:28px;bottom:0;border-left:1px solid #53667a}
+.arrTrace li[data-phase=done] b{color:#61dca6}
+.arrTrace li[data-phase=error]{color:#ff938e}
+.arrTrace li[aria-current]{font-weight:700}
+.arrTrace small{display:block;color:#a6b8c9;line-height:1.45;font-weight:400}
+.arrTrace progress{width:100%;display:block;accent-color:currentColor}
+.arrTrace section{border-top:1px solid #435365;font-size:14px}
+.arrTrace section small{margin-top:10px}
+.arrActivity button.arrTraceLink,.row button.arrTraceLink{background:none;border:none;color:var(--accent,#58d7e9);padding:3px 0;text-align:left;white-space:normal;overflow-wrap:anywhere;font-weight:650}
+.arrTraceLink:hover{text-decoration:underline}

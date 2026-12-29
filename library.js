@@ -123,7 +123,7 @@ function render(){
  }
  if(view==='Updates'){
  $('main').innerHTML='<div class="bar"><h2>System · Updates</h2></div><div class="body workspace" id="releasePanel"></div>'
- updatePanel($('releasePanel'),'podarr','0.1-0072');return
+ updatePanel($('releasePanel'),'podarr','0.1-0073');return
  }
  if(view==='Settings'){settingsPage();return}
  if(view==='Discover')return openFinder()
@@ -153,6 +153,12 @@ function render(){
  if(actions.length||pause)content=`<div class="actions queueTools">${pause}${actions.join('')}</div>`+stats+content
  }
  $('main').innerHTML=html+(view==='Downloads'&&!current?libraryTabs():'')+'<div class="body">'+content+'</div>'
+ if(view==='Queue')for(const row of $('main').querySelectorAll('.row[data-episode]')){
+  const link=document.createElement('button')
+  link.type='button';link.className='arrTraceLink';link.textContent='View progress ›'
+  link.onclick=e=>{e.stopPropagation();arrUI.jobProgress(true,row.dataset.id,row.dataset.episode)}
+  row.querySelector('.grow')?.append(link)
+ }
  if(view==='Queue')arrUI.conversions($('main').querySelector('.queueTools'),true,true)
 }
 $('main').onchange=async e=>{if(e.target.id==='keep'){

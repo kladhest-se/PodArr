@@ -1098,6 +1098,100 @@ arrUI.interests=(host,app,options,refresh)=>{
  return saved
 }
 
+// Follow a download by library identity until it hands off to a specific job.
+arrUI.jobProgress=function(pod,channel,episode,initial){
+ const d=document.createElement('dialog')
+ d.className='arrTrace'
+ d.setAttribute('aria-labelledby','arrTraceTitle')
+ d.innerHTML='<header><h2 id="arrTraceTitle">Job progress</h2><button type="button" aria-label="Close">×</button></header><strong></strong><p role="status"></p><ol></ol><section></section>'
+ const title=d.querySelector('strong'),status=d.querySelector('p'),list=d.querySelector('ol'),info=d.querySelector('section')
+ let timer,id=initial?.ID,last='',notifications=''
+ const request=q=>api('transcoder',pod?{Transcoder:q}:q)
+ request({Op:'routePreview'}).then(x=>{notifications=(x.Import||[]).join(', ')}).catch(()=>{})
+ const item=()=>{const c=(pod?library:channels).find(c=>c.ID===channel);return (pod?c?.Episodes:c?.Videos)?.find(v=>v.ID===episode)}
+ title.textContent=initial?.Title||item()?.Title||'Download'
+ d.querySelector('button').onclick=()=>d.close()
+ d.onclose=()=>{clearTimeout(timer);d.remove()}
+ document.body.append(d)
+ d.showModal()
+ function paint(j,x,v){
+  const steps=[]
+  function step(label,detail=''){steps.push([label,detail])}
+  let index=0,done=false,problem=false,label='',worker='',percent
+  if(!j){
+   if(!v){status.textContent='This item is no longer in the queue.';return}
+   done=v.Status==='Downloaded'
+   problem=v.Status==='Failed'
+   label=done?'Imported':v.Waiting||v.Stage||v.Status
+   step('Download',done||v.Status==='Processing'?'':label)
+   if(v.Status==='Downloading')percent=pod?(v.Size?Math.floor(100*v.Received/v.Size):undefined):v.Progress
+   if(!done)step('Check file and apply matching rules','Video conversion depends on the source and settings')
+   step('Import into library')
+   if(v.Status==='Processing')index=1
+  }else{
+   const scan=j.Op==='scan'||j.Detail==='Imported original',s=j.State
+   worker=x.Servers?.find(a=>a.Address===j.Worker)?.Name||j.Worker||''
+   const local=s==='Waiting'&&!worker
+   problem=['Cancelled','Failed'].includes(s)
+   done=['Complete','Skipped','Eligible'].includes(s)
+   label=local?'Waiting for a worker':s==='Checking'&&!scan?'Submitting to worker':s==='Encoding'?'Transcoding':s
+   if(!done&&!problem&&x.Paused)label='Queue paused · '+label
+   if(j.Position&&s==='Waiting')label+=' #'+j.Position
+   if(j.Target){step('Download');step('Stage outside the library folder')}
+   index=steps.length
+   step('Analyze file and check rules',scan&&worker?'Remote inspection':'')
+   if(!scan){
+    index=steps.length
+    step('Queue for conversion',worker||'Local queue')
+    if(['Encoding','Receiving'].includes(s))percent=j.Percent
+    if(s==='Encoding')index=steps.length
+    step('Transcode',j.Output?.Video?.Codec?.toUpperCase()||'')
+    if(s==='Receiving')index=steps.length
+    step('Receive and verify output')
+   }
+   if(s==='Importing')index=steps.length
+   if(!scan||s==='Importing'||s==='Complete')step('Import and save library record')
+   if(problem){steps.splice(index);step(scan?'Inspection':'Conversion',s)}
+  }
+  if(done)index=steps.length
+  const summary=label+(Number.isFinite(percent)?' · '+percent+'%':'')
+  const details=[['Status details',j?.Detail||(!j&&v?.Error)],['Worker',worker],['Destination',j?.Target&&(j.Op==='convert'&&j.Detail!=='Imported original'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target)],['Remote job',j?.JobID],['Refresh after import',notifications&&notifications+' · matching libraries only, delivery unconfirmed']]
+  const key=JSON.stringify([steps,index,problem,summary,details])
+  if(key===last)return
+  last=key
+  status.textContent=summary
+  list.replaceChildren();info.replaceChildren()
+  function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+  steps.forEach(([name,detail],i)=>{
+   const li=add(list,'li','')
+   li.dataset.phase=i<index?'done':i>index?'next':problem?'error':'now'
+   if(i===index)li.setAttribute('aria-current','step')
+   add(li,'b',i<index?'✓':i===index&&problem?'!':String(i+1))
+   const body=add(li,'div',name)
+   if(detail)add(body,'small',detail)
+   if(i===index&&Number.isFinite(percent)){
+    const bar=add(body,'progress','');bar.max=100;bar.value=percent;bar.setAttribute('aria-label',name)
+   }
+  })
+  for(const [name,value] of details)if(value){add(info,'small',name);add(info,'div',value)}
+ }
+ async function refresh(){
+  if(!d.open)return
+  try{
+   const q={Op:'activity',ID:id||''}
+   const x=await request(q)
+   if(!d.open)return
+   const j=(x.Jobs||[]).find(j=>id?j.ID===id:j.Target&&j.Channel===channel&&j.Episode===episode)
+   if(j){id=j.ID;paint(j,x);if(['Complete','Skipped','Eligible'].includes(j.State))return}
+   else if(id){status.textContent='Job left the queue. Check History for the result.';return}
+   else {const v=item();paint(null,x,v);if(!v||v.Status==='Downloaded')return}
+  }catch{last='';status.textContent='Unable to refresh progress. Retrying…'}
+  if(d.open)timer=setTimeout(refresh,2000)
+ }
+ paint(initial,{},initial?null:item())
+ refresh()
+}
+
 arrUI.conversions=async(host,pod,queue=false)=>{
  const labels={apple:'Apple ecosystem',universal:'Universal compatibility',compact:'Storage efficient',custom:'Custom'}
  if(!host||host.querySelector('[data-conversions]'))return
@@ -1146,12 +1240,15 @@ arrUI.conversions=async(host,pod,queue=false)=>{
      const content=document.createDocumentFragment()
      for(const j of jobs){
       const row=el('div','',content),main=el('div','',row)
-      el('strong',j.Title,main)
+      const link=el('button',j.Title+'  ›',main)
+      link.type='button';link.className='arrTraceLink'
+      link.title='View job progress'
+      link.onclick=()=>arrUI.jobProgress(pod,j.Channel,j.Episode,j)
       const phase=j.Op==='scan'?(j.Worker?'Remote scan':'Local scan'):'Transcode'
       const state=j.State==='Waiting'&&!j.Worker?'Queued locally':j.State==='Checking'&&j.Op==='convert'?'Submitting':stages[j.State]
       const status=el('div',state+(j.State==='Waiting'&&j.Position?' #'+j.Position:''),row)
       const server=names.get(j.Worker)||j.Worker
-      const info=[phase,server,j.JobID?'Job '+j.JobID:'',j.Detail]
+      const info=[phase,server,j.Detail]
       if(j.Target)info.push('Destination: '+(j.Op==='convert'?j.Target.replace(/\.[^/.]+$/,'.mp4'):j.Target))
       el('small',info.filter(Boolean).join(' · '),main)
       if(['Encoding','Receiving'].includes(j.State)){
