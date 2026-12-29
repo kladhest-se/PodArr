@@ -28,6 +28,7 @@ type Channel struct {
 	Refreshed                                             int64
 	RefreshFailed                                         bool
 	ArtVersion                                            int64
+	VideoProfileID                                        string
 	DisplayTitle, CustomArt                               string
 	Added                                                 int64
 	DirectoryArt                                          string

@@ -299,13 +299,9 @@ func (a *App) download(id string, v Episode) error {
 	if a.find(id).episode(v.ID).Stop {
 		cancel()
 	}
-	height := a.prefs.Height
-	if v.Quality > 0 {
-		if show.Kind == "Video" {
-			height = v.Quality
-		} else {
-			opts.Bitrate = v.Quality
-		}
+	height := opts.videoHeight(show, v)
+	if show.Kind != "Video" && v.Quality > 0 {
+		opts.Bitrate = v.Quality
 	}
 	a.Unlock()
 	root, err := a.channelRoot(base)
@@ -641,6 +637,7 @@ type command struct {
 	Selection                              *renameChoice
 	Collection                             string
 	Quality                                int
+	VideoProfileID                         *string
 	DisplayTitle, CustomArt                string
 	Customize, MonitorOnly, KeepMonitoring bool
 	PlayLength                             float64
@@ -1250,7 +1247,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Arr-Version", "0.1-0084")
+	w.Header().Set("X-Arr-Version", "0.1-0085")
 	switch r.URL.Path {
 	case "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

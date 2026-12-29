@@ -100,6 +100,13 @@ function grouped(xs){
 }
 $('main').addEventListener('toggle',e=>{if(e.target.dataset.season)remember(e.target.dataset.season,e.target.open?'open':'closed')},true)
 $('main').addEventListener('change',e=>{if(e.target.dataset.option){remember(e.target.dataset.option,e.target.value);theme();render()}})
+function podcastVideoProfile(c){
+ const videos=prefs.Profiles.filter(p=>p.Kind==='Video')
+ return videos.find(p=>p.ID===c.VideoProfileID)||videos.find(p=>p.Name===prefs.VideoProfile)
+}
+function videoProfileLabel(p){
+ return p.Name+' · '+(p.Height?'Up to '+p.Height+'p':'Best available')
+}
 function editor(c,monitorOnly=false){
  const dialog=document.createElement('dialog')
  dialog.className="side"
@@ -110,6 +117,17 @@ function editor(c,monitorOnly=false){
  policy.onchange=()=>{since.disabled=since.closest('label').hidden=policy.value!=='Since';since.required=!since.disabled}
  policy.onchange()
  if(c?.Policy==='Seasons')policy.closest('label').insertAdjacentHTML('afterend','<small>Saving replaces the old season filter. Choose a podcast policy or leave downloads off.</small>')
+ }
+ if(c?.Kind==='Video'&&!monitorOnly){
+  const field=document.createElement('label')
+  field.textContent='Quality profile'
+  const select=document.createElement('select')
+  select.name='VideoProfileID'
+  select.add(new Option('Default · '+videoProfileLabel(podcastVideoProfile({VideoProfileID:''})),''))
+  for(const p of prefs.Profiles.filter(p=>p.Kind==='Video'))select.add(new Option(videoProfileLabel(p),p.ID))
+  select.value=c.VideoProfileID||''
+  field.append(select)
+  dialog.querySelector('.editorCover').after(field)
  }
  if(c&&!monitorOnly)dialog.querySelector('.editorCover').insertAdjacentHTML('afterend','<label>Storage path<input name="Directory" value="'+esc(mediaPath(c))+'"></label><small>Use a new folder name under the current or configured root on the same share. Saving moves the whole folder.</small>')
  dialog.querySelectorAll('button[type=button]').forEach(b=>b.onclick=()=>dialog.close())
@@ -547,7 +565,7 @@ function episodeInfo(c,v){
  d.innerHTML=`<form method="dialog"><div class="spread"><h2>Episode details</h2><button aria-label="Close">${icon('close')}</button></div><div class="drawerBody"><div class="editorCover">${art(c,v)}<div><small>${esc(c.Title)}</small><h2>${esc(v.Title)}</h2></div></div><p>${esc([episodeSource(c,v),v.Date,v.Duration,v.Type,v.Status,v.Status==='Downloaded'?desk.stats(v):size(v.Size),v.Season?'Season '+v.Season:'',v.Episode?'Episode '+v.Episode:''].filter(Boolean).join(' · '))}</p><p>${desk.rich(v.Description)||'No description supplied.'}</p><code>${esc(v.File)}</code>${[v.Transcript,v.Chapters].map((x,i)=>/^https:\/\//i.test(x)?`<p><a rel="noopener noreferrer" target="_blank" href="${esc(x)}">${i?'Chapters':'Transcript'}</a></p>`:'').join('')}</div><div class="spread"><button>Done</button>${v.Status==='Downloaded'?'<button value="play" class="primary">Play episode</button>':''}</div></form>`
  if(['Available','Failed','Missing','Expired'].includes(v.Status)){
  const choices=c.Kind==='Audio'?[96,128,192,256]:v.Provider?[360,480,720,1080]:[]
- if(choices.length)d.querySelector('.drawerBody').insertAdjacentHTML('beforeend',`<label>${c.Kind==='Audio'?'Audio format':'Maximum resolution'} <select id="quality"><option value="0">${esc(c.Kind==='Audio'?prefs.Convert?prefs.Convert.toUpperCase()+' · '+(prefs.Bitrate||160)+' kbps':'Original':prefs.Height?'Up to '+prefs.Height+'p':'Best available')} (default)</option>${choices.map(n=>`<option value="${n}">${n}${c.Kind==='Audio'?' kbps · '+(prefs.Convert||'MP3').toUpperCase():'p maximum'}</option>`).join('')}</select></label>`)
+ if(choices.length)d.querySelector('.drawerBody').insertAdjacentHTML('beforeend',`<label>${c.Kind==='Audio'?'Audio format':'Maximum resolution'} <select id="quality"><option value="0">${esc(c.Kind==='Audio'?prefs.Convert?prefs.Convert.toUpperCase()+' · '+(prefs.Bitrate||160)+' kbps':'Original':videoProfileLabel(podcastVideoProfile(c)))} (default)</option>${choices.map(n=>`<option value="${n}">${n}${c.Kind==='Audio'?' kbps · '+(prefs.Convert||'MP3').toUpperCase():'p maximum'}</option>`).join('')}</select></label>`)
  d.querySelector('.spread:last-child').insertAdjacentHTML('beforeend','<button class="primary" value="download">Download</button>')
  }
  const earlier=c.Episodes.filter(x=>x.Date&&x.Date<v.Date&&!x.Played).length
@@ -702,7 +720,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0084</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0085</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }

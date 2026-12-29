@@ -471,6 +471,12 @@ func (a *App) extras(q command, out *json.Encoder, fail func(string)) bool {
 		}
 		for _, id := range q.IDs {
 			ch := a.find(id)
+			if q.Customize && q.VideoProfileID != nil && *q.VideoProfileID != "" {
+				if _, ok := a.prefs.videoProfile(*q.VideoProfileID); !ok || ch.Kind != "Video" {
+					fail("Choose an existing video quality profile")
+					return true
+				}
+			}
 			if q.Customize && q.Directory != "" {
 				if err := a.moveEditedPodcast(ch, q.Directory); err != nil {
 					fail(err.Error())
@@ -484,6 +490,9 @@ func (a *App) extras(q command, out *json.Encoder, fail func(string)) bool {
 				ch.Collection = strings.TrimSpace(q.Collection)
 				ch.CustomArt = q.CustomArt
 				ch.DisplayTitle = q.DisplayTitle
+				if q.VideoProfileID != nil {
+					ch.VideoProfileID = *q.VideoProfileID
+				}
 			}
 			if !q.MonitorOnly {
 				ch.Tags = q.Tags

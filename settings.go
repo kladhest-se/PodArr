@@ -20,6 +20,7 @@ type LibrarySettings struct {
 	Monitor, Seasons           bool
 }
 type PodcastProfile struct {
+	ID                  string
 	Name, Kind, Convert string
 	Bitrate, Height     int
 }
@@ -336,7 +337,22 @@ func (s *Settings) applyProfiles() error {
 	}
 	seen := map[string]bool{}
 	audio, video := false, false
-	for _, p := range s.Profiles {
+	ids := map[string]bool{}
+	for i, p := range s.Profiles {
+		if p.Kind == "Video" {
+			if p.ID == "" {
+				// Existing settings may predate IDs. Keep assignments stable across restarts.
+				p.ID = key("video-profile:" + p.Name)
+				if ids[p.ID] {
+					p.ID = rand.Text()
+				}
+				s.Profiles[i].ID = p.ID
+			}
+			if ids[p.ID] || len(p.ID) > 80 {
+				return errors.New("Invalid video profile ID")
+			}
+			ids[p.ID] = true
+		}
 		key := strings.ToLower(p.Name)
 		if strings.TrimSpace(p.Name) != p.Name || key == "" || len([]rune(key)) > 80 || seen[key] {
 			return errors.New("Choose unique profile names of up to 80 characters")
@@ -367,6 +383,27 @@ func (s *Settings) applyProfiles() error {
 	return nil
 }
 
+func (s Settings) videoProfile(id string) (PodcastProfile, bool) {
+	for _, p := range s.Profiles {
+		if id != "" && p.Kind == "Video" && p.ID == id {
+			return p, true
+		}
+	}
+	return PodcastProfile{}, false
+}
+
+func (s Settings) videoHeight(c *Channel, v Episode) int {
+	if c.Kind == "Video" {
+		if v.Quality > 0 {
+			return v.Quality
+		}
+		if p, ok := s.videoProfile(c.VideoProfileID); ok {
+			return p.Height
+		}
+	}
+	return s.Height
+}
+
 func (a *App) saveSettings(s Settings) error {
 	if err := s.applyProfiles(); err != nil {
 		return err
@@ -376,6 +413,13 @@ func (a *App) saveSettings(s Settings) error {
 	}
 	a.Lock()
 	defer a.Unlock()
+	for _, c := range a.channels {
+		if c.VideoProfileID != "" {
+			if _, ok := s.videoProfile(c.VideoProfileID); !ok {
+				return fmt.Errorf("Change the quality profile for %s before removing its profile", c.Title)
+			}
+		}
+	}
 	if s.Revision != a.prefs.Revision {
 		return errors.New("Settings changed in another window. Reload and try again")
 	}

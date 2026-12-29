@@ -71,3 +71,64 @@ func TestChecksDoNotTriggerRefresh(t *testing.T) {
 		t.Fatal(results)
 	}
 }
+
+func TestPodcastVideoProfile(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "podarr.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	a := App{db: db, data: dir, media: root}
+	if err = a.loadLibrary(); err != nil {
+		t.Fatal(err)
+	}
+	a.prefs.Height = 720
+	if err = a.prefs.applyProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	a.prefs.Profiles = append(a.prefs.Profiles, PodcastProfile{Kind: "Video", Name: "Original", Height: 0})
+	if err = a.prefs.applyProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	c := sample(t, "Video")
+	if err = a.merge(c, false); err != nil {
+		t.Fatal(err)
+	}
+	id := a.prefs.Profiles[2].ID
+	edit := func(value string) string {
+		var problem string
+		a.extras(command{Action: "rules", IDs: []string{c.ID}, Customize: true, KeepMonitoring: true, VideoProfileID: &value}, json.NewEncoder(io.Discard), func(msg string) { problem = msg })
+		return problem
+	}
+	if msg := edit(id); msg != "" {
+		t.Fatal(msg)
+	}
+	if msg := edit("missing"); msg == "" {
+		t.Fatal("accepted invalid profile")
+	}
+	if err = a.merge(sample(t, "Video"), false); err != nil {
+		t.Fatal(err)
+	}
+	b := App{db: db}
+	if err = b.loadLibrary(); err != nil {
+		t.Fatal(err)
+	}
+	saved := b.find(c.ID)
+	if saved == nil || saved.VideoProfileID != id || a.prefs.videoHeight(saved, Episode{}) != 0 {
+		t.Fatal("override lost")
+	}
+	a.prefs.Profiles[2].Name = "Full HD"
+	a.prefs.Profiles[2].Height = 1080
+	if a.prefs.videoHeight(saved, Episode{}) != 1080 || a.prefs.videoHeight(saved, Episode{Quality: 480}) != 480 {
+		t.Fatal("wrong resolution precedence")
+	}
+	if msg := edit(""); msg != "" || a.prefs.videoHeight(a.find(c.ID), Episode{}) != 720 {
+		t.Fatal("default not restored", msg)
+	}
+}

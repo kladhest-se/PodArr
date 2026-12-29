@@ -467,7 +467,7 @@ function editPodcastProfile(index){
    return
   }
   const audio=Kind==='Audio'
-  const next={Name,Kind,Convert:audio?f.Convert.value:'',Bitrate:audio?Number(f.Bitrate.value):0,Height:audio?0:Number(f.Height.value)}
+  const next={ID:current?.ID||'',Name,Kind,Convert:audio?f.Convert.value:'',Bitrate:audio?Number(f.Bitrate.value):0,Height:audio?0:Number(f.Height.value)}
   if(current&&draft[current.Kind+'Profile']===current.Name)draft[current.Kind+'Profile']=Name
   draft.Profiles[index]=next
   setValue('Profiles',draft.Profiles)
