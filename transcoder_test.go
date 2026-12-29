@@ -551,3 +551,17 @@ func TestOrderedProfiles(t *testing.T) {
 		t.Fatal("invalid preset")
 	}
 }
+
+func TestWorkerRejection(t *testing.T) {
+	for _, tc := range []struct {
+		code       int
+		body, want string
+	}{
+		{404, "", "/v2/job"}, {405, "", "/v2/job"}, {403, "Client permission denied", "convert permission"}, {403, "Invalid root or file", "media-video-creator"}, {403, "private data", "Access denied"},
+	} {
+		got := workerRejection(tc.code, strings.NewReader(tc.body), "convert", "media-video-creator")
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "private data") {
+			t.Fatal(got)
+		}
+	}
+}

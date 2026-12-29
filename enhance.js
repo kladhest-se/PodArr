@@ -692,7 +692,7 @@ function systemPage(){
  ['Maintenance',control('backup','Back up database')+control('restore','Restore backup')+control('maintenance','Run maintenance')],
  ['Connections',control('connections','Test connections')+control('token','Create API key')+control('disable','Revoke API key')]
  ]
- return `<div class="systemHeading spread"><b>PodArr 0.1-0071</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
+ return `<div class="systemHeading spread"><b>PodArr 0.1-0072</b><button data-reports>Library activity</button><button data-cache-tools>Cache</button><button data-audit-disk>Check files</button><button data-health>Live health</button></div>
  <div class="systemTools">${groups.map(([label,tools])=>`<section class="panel"><h2>${label}</h2><div class="actions">${tools}</div></section>`).join('')}</div>
  <h2 class="diagnosticTitle">Diagnostics</h2><div class="panel diagnostics" id="diagnostics">Checking system…</div>`
 }

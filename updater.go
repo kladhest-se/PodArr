@@ -141,7 +141,7 @@ func launchUpdate(dir string) {
 		return
 	}
 	bundlePath = self
-	updateHome = filepath.Join(dir, "app-updates", "0.1-0071")
+	updateHome = filepath.Join(dir, "app-updates", "0.1-0072")
 	os.Setenv("ARR_LAUNCHER", bundlePath)
 	os.Setenv("ARR_SLOT", updateHome)
 	data, e := os.ReadFile(filepath.Join(updateHome, "active"))

@@ -196,7 +196,7 @@ func (c arrConfig) call(ctx context.Context, j arrJob, progress func(arrResponse
 	}
 	defer r.Body.Close()
 	if endpoint == "/v2/job" && (r.StatusCode == 404 || r.StatusCode == 403 || r.StatusCode == 405) {
-		return fail("Check BrokkrMedia v2 support, client privileges and source mapping")
+		return fail(workerRejection(r.StatusCode, r.Body, j.Op, share))
 	}
 	if j.AutoConvert && (r.StatusCode == 502 || r.StatusCode == 503 || r.StatusCode == 504 || r.StatusCode == 429) {
 		return localWait(), "", nil
@@ -1208,4 +1208,20 @@ func (a *App) arrInstall(j arrJob, tmp string, x arrResponse) error {
 		go a.notifyMedia(c.Title+" · "+v.Title, "Downloaded", c.Kind)
 		return nil
 	})
+}
+
+// Only show known worker errors. Proxy responses may contain private data.
+func workerRejection(code int, body io.Reader, op, root string) string {
+	prefix := fmt.Sprintf("BrokkrMedia %s · HTTP %d · ", op, code)
+	if code == 404 || code == 405 {
+		return prefix + "POST /v2/job unavailable. Update BrokkrMedia or check the proxy route."
+	}
+	msg, _ := io.ReadAll(io.LimitReader(body, 128))
+	switch strings.TrimSpace(string(msg)) {
+	case "Client permission denied":
+		return prefix + "Check this client's " + op + " permission under Clients."
+	case "Invalid root or file":
+		return prefix + "Check the source mapping for " + root + " and the file extension."
+	}
+	return prefix + "Access denied. Check the worker and proxy logs."
 }
